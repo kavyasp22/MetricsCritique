@@ -225,6 +225,22 @@ def main() -> int:
         in_nn = u in knn.index and knn.loc[u, "knn_theme"] == "D04"
         return in_hi or in_nn
     chk("theme filter D04 returns only clear D04 posts (stage-27 high tier or stage-28 neighbour vote)", uids and all(ok_d04(u) for u in uids), len(uids))
+    # production subtopic filter (stage 52): only posts production labelled with that subtopic, tier high
+    if "subtopic" in pd.read_parquet(a.POST_THEME).columns:
+        pt = pd.read_parquet(a.POST_THEME, columns=["post_uid", "subtopic", "tier"]).set_index("post_uid")
+        vs = a.explore_viral(q(subtopic="D05.T02", limit=300, **w))
+        su = [r["post_uid"] for r in vs["with_views"]] + [r["post_uid"] for r in vs["without_views"]]
+        chk("subtopic filter D05.T02 returns only posts production labelled D05.T02", su and all(pt.loc[u, "subtopic"] == "D05.T02" and pt.loc[u, "tier"] == "high" for u in su), len(su))
+        try:
+            a.explore_viral(q(subtopic="x", **w)); bad = False
+        except Exception:
+            bad = True
+        chk("a malformed subtopic is rejected", bad)
+        def dtot(t):
+            sql, params = a.build_query("topic", q(topic_id=t, **{"from": "2026-06-14", "to": "2026-10-26"}))
+            return a._main_con.execute(f"SELECT count(*) FROM ({sql}) t", params).fetchall()[0][0]
+        n_sub, n_th = dtot("D05.T02"), dtot("D05")
+        chk("topic drill accepts a subtopic id and it is no larger than its theme", 0 < n_sub <= n_th, f"{n_sub} <= {n_th}")
     chk("the default theme list includes neighbour-vote posts", any(u in knn.index and knn.loc[u, "knn_theme"] == "D04" for u in uids) or
         a.explore_viral(q(theme="D04", limit=300, **{"from": "2026-06-01", "to": "2026-10-26"}))["total_posts"] > 0)
     va = a.explore_viral(q(theme="D04", theme_all=1, limit=300, **w))

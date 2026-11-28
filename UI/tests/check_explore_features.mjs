@@ -62,11 +62,13 @@ doc.getElementById('mode-explore-btn').click(); await wait(800);
 // ---- why cards + methodology (Trending Topics) ----
 const why = doc.querySelectorAll('.ex-why-card');
 check('Trending Topics shows "why" cards (up to 5)', why.length > 0 && why.length <= 5, String(why.length));
-check('each D-Themes card has plain-language bullets with posts, trending rank, and stage (no emergence/alerts)',
-  [...why].every((c) => { const t = c.textContent; return /posts between/.test(t) && /Rank \d+ of \d+ themes in this view \(ranked by growth against the previous period\)/.test(t) && /Stage (rising|starting|declining|steady|peak|too little data)/.test(t) && !/(statistically significant|No day with)/.test(t) && !/Emergence score/.test(t); }));
+check('each D-Themes card has plain-language bullets with posts, trending rank, alert-day line and stage (emergence shown only when the series has support)',
+  [...why].every((c) => { const t = c.textContent; return /posts between/.test(t) && /Rank \d+ of \d+ themes in this view \(ranked by growth against the previous period\)/.test(t) && /Stage (rising|starting|declining|steady|peak|too little data)/.test(t) && /(statistically significant|No day with)/.test(t) && (!/Emergence score/.test(t) || /surprise and acceleration only/.test(t)); }));
 
-// Switch to Macro clusters to validate Macro Topics why-cards
+// Macro clusters are hidden (EX_SHOW_MACRO=false): the macro checks run only if the dropdown is present
 const grainSel = doc.getElementById('ex-topic-grain');
+check('the macro option is gone from the grain dropdown (themes and subtopics only)', !!grainSel && ![...grainSel.options].some((o) => o.value === 'macro'));
+if (grainSel && [...grainSel.options].some((o) => o.value === 'macro')) {
 grainSel.value = 'macro';
 grainSel.dispatchEvent(new win.Event('change'));
 await wait(600);
@@ -76,6 +78,47 @@ check('Macro Topics cards have plain-language bullets with posts, emergence rank
 grainSel.value = 'theme';
 grainSel.dispatchEvent(new win.Event('change'));
 await wait(600);
+
+}
+
+// production review states: hidden by default, shown when the box is ticked
+{
+  const names = () => [...doc.querySelectorAll('#explore-view .tv table tbody tr')].map((tr) => tr.children[0].textContent.trim());
+  check('Not Relevant / Needs Review are hidden by default', !names().some((n) => /Not Relevant|Needs Review/.test(n)), names().join(', '));
+  const nr = doc.getElementById('ex-shownr'), rv = doc.getElementById('ex-showrev');
+  check('the two "Include" boxes exist and start unticked', !!nr && !!rv && !nr.checked && !rv.checked);
+  nr.checked = true; nr.dispatchEvent(new win.Event('change')); await wait(600);
+  check('ticking Include Not Relevant shows that row only', names().some((n) => /Not Relevant/.test(n)) && !names().some((n) => /Needs Review/.test(n)), names().join(', '));
+  doc.getElementById('ex-showrev').checked = true; doc.getElementById('ex-showrev').dispatchEvent(new win.Event('change')); await wait(600);
+  check('ticking Include Needs Review adds it', names().some((n) => /Needs Review/.test(n)));
+  doc.getElementById('ex-shownr').checked = false; doc.getElementById('ex-shownr').dispatchEvent(new win.Event('change')); await wait(400);
+  doc.getElementById('ex-showrev').checked = false; doc.getElementById('ex-showrev').dispatchEvent(new win.Event('change')); await wait(600);
+}
+
+// subtopic grain in Trending: one row per production subtopic
+{
+  const g = doc.getElementById('ex-topic-grain');
+  g.value = 'sub'; g.dispatchEvent(new win.Event('change')); await wait(700);
+  const nm = [...doc.querySelectorAll('#explore-view .tv table tbody tr')].map((tr) => tr.children[0].textContent.trim());
+  check('Subtopics grain lists D0x.Txx rows with the Subtopic heading and the stats columns',
+    nm.length > 5 && nm.every((n) => /^D0\d\.T\d\d/.test(n)) && /Subtopic/.test(doc.querySelector('#explore-view .tv table thead').textContent) && /Alert days/.test(doc.querySelector('#explore-view .tv table thead').textContent), nm.slice(0, 4).join(' | '));
+  g.value = 'theme'; g.dispatchEvent(new win.Event('change')); await wait(600);
+}
+// subtopic filter: choosing a theme lists its subtopics; choosing a subtopic narrows to one and sets the parent theme
+{
+  const names = () => [...doc.querySelectorAll('#explore-view .tv table tbody tr')].map((tr) => tr.children[0].textContent.trim());
+  const th = doc.getElementById('ex-theme');
+  check('Subtopic dropdown exists and lists every subtopic while no theme is chosen', !!doc.getElementById('ex-sub') && doc.getElementById('ex-sub').options.length > 30, String(doc.getElementById('ex-sub')?.options.length));
+  th.value = 'D05'; th.dispatchEvent(new win.Event('change')); await wait(700);
+  const sb = doc.getElementById('ex-sub');
+  const opts = [...sb.options].map((o) => o.value).filter(Boolean);
+  check('with theme D05 the subtopic list holds only D05.Txx', opts.length > 0 && opts.every((v) => v.startsWith('D05.')), opts.join(','));
+  sb.value = opts[0]; sb.dispatchEvent(new win.Event('change')); await wait(700);
+  check('choosing a subtopic sets its parent theme', doc.getElementById('ex-theme').value === opts[0].slice(0, 3));
+  doc.getElementById('ex-sub').value = ''; doc.getElementById('ex-sub').dispatchEvent(new win.Event('change')); await wait(500);
+  doc.getElementById('ex-theme').value = ''; doc.getElementById('ex-theme').dispatchEvent(new win.Event('change')); await wait(700);
+  check('clearing the theme brings the theme list back', names().some((n) => /^D01/.test(n)), names().join(' | '));
+}
 
 const meth = doc.querySelector('.ex-method');
 check('"How this ranking is decided" panel exists', !!meth);

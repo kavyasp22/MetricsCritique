@@ -3499,6 +3499,7 @@
 
   /* ---- 13. Ontology ---- */
   P.topic_cards = function (host) {
+    if (!EX_SHOW_MACRO) { host.appendChild(h('p', { class: 'cs', text: 'Macro topic cards are hidden: topics are now the production themes (D01\u2013D09). Set EX_SHOW_MACRO to true in dash.js to show them again.' })); return; }
     var vol = {}, alerts = {};
     F.md.forEach(function (r) { vol[r.topic_id] = (vol[r.topic_id] || 0) + (r.V || 0); });
     F.alerts.forEach(function (a) { if (a.topic_id) { alerts[a.topic_id] = (alerts[a.topic_id] || 0) + 1; } });
@@ -4455,7 +4456,7 @@
       var b = out[a.dimension_type];
       if (b && !b[a.dimension_key]) { b[a.dimension_key] = true; out.n++; }
     });
-    T('alert_candidates').forEach(function (a) {
+    (EX_SHOW_MACRO ? T('alert_candidates') : []).forEach(function (a) {
       if (a.topic_id && !out.topic[a.topic_id]) { out.topic[a.topic_id] = true; out.n++; }
     });
     return out;
@@ -4947,7 +4948,7 @@
     // Active Alerts matching P.basic_kpis: geo_alert_candidates + alert_candidates
     var inRange = function (r) { var d = day(r.day || r.date || ''); return daySet[d]; };
     var geoAlerts = T('geo_alert_candidates').filter(inRange);
-    var topicAlerts = T('alert_candidates').filter(inRange);
+    var topicAlerts = !EX_SHOW_MACRO ? [] : T('alert_candidates').filter(inRange);
     var totalAlerts = geoAlerts.length + topicAlerts.length;
     var critAlerts = geoAlerts.filter(function (a) { return a.severity === 'critical'; }).length +
       topicAlerts.filter(function (a) { return a.severity === 'critical'; }).length;
@@ -5078,7 +5079,7 @@
       }
     });
 
-    T('alert_candidates').forEach(function (a) {
+    (EX_SHOW_MACRO ? T('alert_candidates') : []).forEach(function (a) {
       var d = day(a.day);
       if (chartDaySet[d]) {
         if (!dailyAlertsMap[d]) { dailyAlertsMap[d] = { critical: 0, high: 0, medium: 0, total: 0 }; }
@@ -5166,7 +5167,7 @@
     var fromD = S.from, toD = S.to;
     var inRange = function (r) { var d = day(r.day || r.date || ''); return (!fromD || d >= fromD) && (!toD || d <= toD); };
     var geoAlerts = T('geo_alert_candidates').filter(inRange);
-    var topicAlerts = (F.alerts !== undefined) ? F.alerts : T('alert_candidates').filter(inRange);
+    var topicAlerts = !EX_SHOW_MACRO ? [] : (F.alerts !== undefined) ? F.alerts : T('alert_candidates').filter(inRange);      // macro-topic alerts are hidden (topics are now production themes)
     var alerts = geoAlerts.length + topicAlerts.length;
     var crit = geoAlerts.filter(function (a) { return a.severity === 'critical'; }).length +
       topicAlerts.filter(function (a) { return a.severity === 'critical'; }).length;
@@ -5199,7 +5200,7 @@
     var fromD = S.from, toD = S.to;
     var inRange = function (d) { var x = day(d); return (!fromD || x >= fromD) && (!toD || x <= toD); };
     var geoAlerts = T('geo_alert_candidates').filter(function (a) { return inRange(a.day); });
-    var topicAlerts = (F.alerts !== undefined) ? F.alerts : T('alert_candidates').filter(function (a) { return inRange(a.day); });
+    var topicAlerts = !EX_SHOW_MACRO ? [] : (F.alerts !== undefined) ? F.alerts : T('alert_candidates').filter(function (a) { return inRange(a.day); });
     var alerts = geoAlerts.map(function (a) {
       return { day: a.day, severity: a.severity, dimType: a.dimension_type, key: a.dimension_key, q: a.q_value, rationale: a.rationale };
     }).concat(topicAlerts.map(function (a) {
@@ -5477,7 +5478,7 @@
   }
 
   P.basic_alerts_list = function (host) {
-    var geo = T('geo_alert_candidates'), metrics = T('alert_candidates');
+    var geo = T('geo_alert_candidates'), metrics = EX_SHOW_MACRO ? T('alert_candidates') : [];
     var maxDay = null;
     geo.concat(metrics).forEach(function (a) {
       var d = day(a.day);
@@ -5645,7 +5646,8 @@
 
   var EX_ALL = 100000;     // "Show all": every row of a list; post lists are cut to the server limit below
   var EX_POST_CAP = 300;   // api_server MAX_LIMIT: most posts one list can fetch
-  var EX = { tile: 'topics', platforms: {}, q: '', entityUid: '', entityName: '', entType: '', entSub: '', terms: [], spreadMode: 'cards', spreadLimit: 10, top: 25, unclass: false, minPlat: 0, entTop: null, vrank: 'views', vper: 0, vthresh: 'all', rt: 'include', floor: 'top10', vorder: 'biggest', topicId: '', topicName: '', theme: '', themeAll: false, topicGrain: 'theme',
+  var EX_SHOW_MACRO = false;     // macro clusters (t000-t007) are hidden: topics are the production themes D01-D09; set true to bring the macro choice back
+  var EX = { tile: 'topics', platforms: {}, q: '', entityUid: '', entityName: '', entType: '', entSub: '', terms: [], spreadMode: 'cards', spreadLimit: 10, top: 25, unclass: false, showNotRel: false, showNeedsRev: false, subtopic: '', minPlat: 0, entTop: null, vrank: 'views', vper: 0, vthresh: 'all', rt: 'include', floor: 'top10', vorder: 'biggest', topicId: '', topicName: '', theme: '', themeAll: false, topicGrain: 'theme',
              viral: null, viralKey: '', st: null, stKey: '', scn: null, scnKey: '', aud: null, audKey: '', audBasis: 'post', audDates: { from: '', to: '' }, audMin: 5, audGapPlat: 'all' };
   var EX_TILES = [
     { k: 'topics', t: 'Trending Topics', s: "What's gaining attention?",
@@ -5797,10 +5799,12 @@
   function exSeriesStage(daily, days, prevTotal) { var sd = exStageDetail(daily, days, prevTotal); exApplyStageTests([sd]); return sd.stage; }
 
   function exTopicRows(forceMacro) {
-    var isTheme = !forceMacro && (EX.topicGrain !== 'macro') && T('dtheme_metrics_daily') && T('dtheme_metrics_daily').length > 0;
-    var g = exCells(isTheme ? 'dtheme_metrics_daily' : 'metrics_daily'), by = {};
+    var isTheme = !forceMacro && (!EX_SHOW_MACRO || EX.topicGrain !== 'macro') && T('dtheme_metrics_daily') && T('dtheme_metrics_daily').length > 0;
+    var isSub = isTheme && EX.topicGrain === 'sub' && (T('dsub_dim') || []).length > 0;      // grain 'Subtopics': one row per production subtopic
+    var g = exCells(isSub ? 'dsub_metrics_daily' : isTheme ? 'dtheme_metrics_daily' : 'metrics_daily'), by = {};
     var dayTot = {};      // themes: all posts of each day (every theme, incl. unassigned) = the exposure, so the stage tests a theme's SHARE and growth in collection is not read as a trend
-    if (isTheme) { g.cells.forEach(function (c) { dayTot[c.d] = (dayTot[c.d] || 0) + (c.r.V || 0); }); }
+    if (isTheme) { exCells('dtheme_metrics_daily').cells.forEach(function (c) { dayTot[c.d] = (dayTot[c.d] || 0) + (c.r.V || 0); }); }
+    var subName = {}; if (isSub) { T('dsub_dim').forEach(function (d) { subName[d.topic_id] = d.label; }); }
     g.cells.forEach(function (c) {
       var r = c.r, tid = isTheme ? r.topic_id : exTid(r.topic_id);
       var o = by[tid] || (by[tid] = { topic_id: tid, cur: 0, prev: 0, plats: {}, alertDays: {}, emer: null, minq: null,
@@ -5827,21 +5831,24 @@
       var sd = exStageDetail(o.daily, g.days, o.prev);
       var topP = Object.keys(o.platV).sort(function (x, y) { return o.platV[y] - o.platV[x]; })[0];
       var lbl = topicLabel(tid);
-      if (isTheme && tid !== 'unassigned') {
+      if (isTheme && tid !== 'unassigned' && tid !== 'not_relevant' && tid !== 'needs_review') {
         lbl = exThemeName(tid);
       }
+      if (isSub) { lbl = subName[tid] || tid; }
+      if (isTheme && tid === 'not_relevant') { lbl = 'Not Relevant (production)'; }
+      if (isTheme && tid === 'needs_review') { lbl = 'Needs Review (production)'; }
       return {
         topic_id: tid, topic: lbl, posts: o.cur,
         growth: ok ? (o.cur - o.prev) / o.prev : null,
-        emergence: isTheme ? null : o.emer, minq: isTheme ? null : o.minq,
-        alert_days: isTheme ? null : Object.keys(o.alertDays).length,
-        burst_days: isTheme ? null : Object.keys(o.burstDays).length,
-        momentum: isTheme ? null : o.mom, platforms: Object.keys(o.plats).length,
+        emergence: o.emer, minq: o.minq,
+        alert_days: Object.keys(o.alertDays).length,
+        burst_days: Object.keys(o.burstDays).length,
+        momentum: o.mom, platforms: Object.keys(o.plats).length,
         stage: sd.stage, stage_change: sd.change, stage_test: sd.test, stage_start_ok: sd.startOk, prev: o.prev,
         top_platform: topP || null, top_share: topP && o.cur ? o.platV[topP] / o.cur : null,
         plat_names: Object.keys(o.plats)
       };
-    }).filter(function (r) { return r.posts > 0 && exTextOk(r.topic) && (EX.unclass || r.topic !== 'Unclassified'); });
+    }).filter(function (r) { return r.posts > 0 && exTextOk(r.topic) && (EX.unclass || r.topic !== 'Unclassified') && (isTheme ? (EX.showNotRel || r.topic_id !== 'not_relevant') && (EX.showNeedsRev || r.topic_id !== 'needs_review') : true); });
     var stageItems = topicRows.map(function (r) { return { stage: r.stage, test: r.stage_test, startOk: r.stage_start_ok }; });
     exApplyStageTests(stageItems);                 // one Benjamini-Hochberg correction over the topics in view
     topicRows.forEach(function (r, i2) { r.stage = stageItems[i2].stage; });
@@ -5927,9 +5934,11 @@
      What a reader asking "what is trending about X?" needs: X's own trend (posts per day against ALL posts of the same days and platforms, so
      a collector ramp-up is not mistaken for a surge), where it is posted, which topics and themes its posts fall in, and its top posts.
      The numbers come from /api/explore/search_trend (read-only). The match is on the words in the post text, not on what the post is about. */
+  function exSubName(k) { var d = (T('dsub_dim') || []).filter(function (x) { return x.topic_id === k; })[0]; return d ? d.label : k; }
   function exThemeName(k) { return k + ' · ' + TAX.name('security_domain', k); }
-  function exThemeQs() { return EX.theme ? '&theme=' + encodeURIComponent(EX.theme) + (EX.themeAll ? '&theme_all=1' : '') : ''; }
+  function exThemeQs() { return EX.subtopic ? '&subtopic=' + encodeURIComponent(EX.subtopic) : EX.theme ? '&theme=' + encodeURIComponent(EX.theme) + (EX.themeAll ? '&theme_all=1' : '') : ''; }
   function exThemeNote() {
+    if (EX.subtopic) { return 'Subtopic ' + exSubName(EX.subtopic) + ': taken from the production labels, so only posts production has labelled are listed (it is not assigned by our model).'; }
     return 'Theme ' + exThemeName(EX.theme) + ': assigned automatically by the language model plus a keyword check, so it is provisional. ' +
       (EX.themeAll ? 'Includes the lower-confidence matches (about 59% right, about 75% for the clear ones). ' : 'Only clear matches are listed (about 75% right on a fresh check: a clear keyword match, or posts whose nearest neighbours all carry the theme); many relevant posts carry no theme. ') +
       'Do not read counts per theme as how much of the conversation is about it.';
@@ -5938,6 +5947,7 @@
     var parts = [];
     if (EX.q) { parts.push('“' + EX.q + '”'); }
     if (EX.theme) { parts.push(exThemeName(EX.theme)); }
+    if (EX.subtopic) { parts.push(exSubName(EX.subtopic)); }
     if (EX.entityUid) { parts.push('naming ' + (EX.entityName || EX.entityUid)); }
     return parts.join(' · ');
   }
@@ -6270,7 +6280,7 @@
   function exTopicsView(host) {
     if (EX.q || EX.theme) { return exSearchTrendView(host); }
     if (EX.entityUid) { return exEntityTopicsView(host); }
-    var isTheme = (EX.topicGrain !== 'macro') && T('dtheme_metrics_daily') && T('dtheme_metrics_daily').length > 0;
+    var isTheme = (!EX_SHOW_MACRO || EX.topicGrain !== 'macro') && T('dtheme_metrics_daily') && T('dtheme_metrics_daily').length > 0;
     function exTrendingScore(r) {
       // Growth against the previous period (shown only with enough posts in both) plus, for macro topics, the pipeline's Emergence score.
       // The stage is NOT part of the score: in a shuffle test with no real trend it still read rising or declining about 70% of the time.
@@ -6294,15 +6304,8 @@
         'The Burst stage on Trend Lifecycle describes a single burst on one platform and uses a different rule, so the two can differ. ' +
         '"Unclassified" (posts not assigned to a topic) is left out unless you tick the box. "Seen on" keeps only topics present on at least that many platforms. Click a row to open its posts.' );
     exBigTopicNote(host, rows);
-    var cols = isTheme ? [
-      { k: 'topic', label: 'Theme' },
-      { k: 'posts', label: 'Posts', num: true, fmt: function (v) { return fmtInt(v); } },
-      { k: 'growth', label: 'Growth', num: true,
-        fmt: function (v) { return v == null ? '\u2014' : (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; } },
-      { k: 'platforms', label: 'Platforms', num: true },
-      { k: 'stage', label: 'Stage' }
-    ] : [
-      { k: 'topic', label: 'Topic' },
+    var cols = [
+      { k: 'topic', label: isTheme ? (EX.topicGrain === 'sub' ? 'Subtopic' : 'Theme') : 'Topic' },
       { k: 'posts', label: 'Posts', num: true, fmt: function (v) { return fmtInt(v); } },
       { k: 'growth', label: 'Growth', num: true,
         fmt: function (v) { return v == null ? '\u2014' : (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; } },
@@ -6324,7 +6327,7 @@
 
   /* A topic that holds a large share of ALL collected posts cannot be one subject; its trend numbers then describe a mixture. */
   function exBigTopicNote(host, rows) {
-    if (EX.topicGrain !== 'macro' && T('dtheme_metrics_daily') && T('dtheme_metrics_daily').length > 0) { return; }
+    if ((!EX_SHOW_MACRO || EX.topicGrain !== 'macro') && T('dtheme_metrics_daily') && T('dtheme_metrics_daily').length > 0) { return; }
     var dims = T('topic_dim'), total = 0;
     dims.forEach(function (d) { total += (d.n_posts || 0); });
     if (!total) { return; }
@@ -6341,12 +6344,13 @@
     b.push(fmtInt(r.posts) + ' posts between ' + S.from + ' and ' + S.to + (r.growth != null
       ? ' \u2014 ' + (r.growth >= 0 ? '+' : '') + Math.round(r.growth * 100) + '% against the previous ' + (nd === 1 ? 'day' : nd + ' days') + ' (' + fmtInt(r.prev) + ' posts).'
       : ' \u2014 too few posts in one of the two periods to compare growth.'));
-    if (!isTheme && r.emergence != null) {
-      b.push('Emergence score ' + Number(r.emergence).toFixed(2) + ', rank ' + rank + ' of ' + n + ' topics in this view.');
-    } else if (isTheme) {
+    if (isTheme) {
       b.push('Rank ' + rank + ' of ' + n + ' themes in this view (ranked by growth against the previous period).');
     }
-    if (!isTheme && r.alert_days != null) {
+    if (r.emergence != null) {
+      b.push('Emergence score ' + Number(r.emergence).toFixed(2) + (isTheme ? ' (volume surprise and acceleration only; no semantic novelty for themes).' : ', rank ' + rank + ' of ' + n + ' topics in this view.'));
+    }
+    if (r.alert_days != null) {
       b.push(r.alert_days > 0 ? r.alert_days + ' day' + (r.alert_days === 1 ? '' : 's') + ' where the jump in volume was statistically significant (q < ' + EX_RULES.alpha + ').'
         : 'No day with a statistically significant jump.');
     }
@@ -6400,6 +6404,9 @@
         ['Ranking', 'Growth', 'Security themes are ranked by growth against the previous period (shown only with enough posts in both); more posts break ties. It is not total post volume. The stage is not used for the ranking.'],
         ['Growth', 'posts in the selected days \u00f7 posts in the same number of days just before, minus 1', 'Shown only with at least ' + R.growthMinPrev + ' earlier and ' + R.growthMinCur + ' current posts; otherwise \u201c\u2014\u201d.'],
         ['Stage', 'last k days vs the k days before (k = half the window, at most 14), tested', 'rising / declining only when the change is statistically clear: an overdispersion-aware rate test on the theme\u2019s share of all posts that day (so growth in collection is not read as a trend), corrected across the themes in view (Benjamini\u2013Hochberg, q < ' + R.alpha + '), and at least +' + Math.round((R.rise - 1) * 100) + '% / \u2212' + Math.round((1 - R.fall) * 100) + '%; starting = rising and the earlier period was under ' + Math.round(R.startPrev * 100) + '% as large (windows up to ' + R.startMaxDays + ' days). Anything else: peak = the last 3 days are within ' + Math.round((1 - R.peakBand) * 100) + '% of the best 3-day level, steady = below it. Needs ' + R.stageDays + '+ days, ' + R.stageMinPosts + '+ posts in the last ' + R.stageDays + ' and ' + R.testMinPosts + '+ posts in the days compared to call a change. It catches large changes only.'],
+        ['Alert day', 'Volume surprise of the theme on one platform: negative-binomial baseline on the 28 days before, adjusted for how many posts the platform collected that day', 'A day counts when its jump is significant after Benjamini\u2013Hochberg correction (q < ' + R.alpha + ') and the series has enough support (14 baseline days, mean at least 0.5, at least 3 posts). Theme counts are tested on one platform at a time.'],
+        ['Emergence', 'Rank blend of volume surprise (0.40) and acceleration (0.25)', 'Themes have no semantic-novelty or days-to-threshold part, so this score is not comparable with an old macro-topic Emergence score. Read it as a ranking within this view, not a probability.'],
+        ['Burst days / Momentum', 'Kleinberg burst on the theme\u2019s daily counts / EMA7 \u2212 EMA21 of daily growth', 'Momentum is the recent direction of volume, not a forecast. Blank (\u2014) means too little data, never zero.'],
         ['Platforms', 'Platform count', 'Number of distinct platforms on which the security theme was observed.'],
         ['Left out', 'Unassigned', 'Posts not assigned to a security theme are excluded unless \u201cInclude Unclassified\u201d is ticked.']
       ];
@@ -6895,7 +6902,7 @@
     });
     host.appendChild(h('div', { class: 'ct', style: 'margin-top:1rem', text: 'Top individual posts' }));
     var plats = PLATFORMS.filter(exPlatOk).join(',');
-    var key = [S.from, S.to, plats, EX.q, EX.entityUid, EX.top, EX.vrank, EX.vper, EX.rt, EX.floor, EX.vorder, EX.topicId, EX.theme, EX.themeAll, EX.vthresh, EX.entType, EX.entSub].join('|');
+    var key = [S.from, S.to, plats, EX.q, EX.entityUid, EX.top, EX.vrank, EX.vper, EX.rt, EX.floor, EX.vorder, EX.topicId, EX.theme, EX.subtopic, EX.themeAll, EX.vthresh, EX.entType, EX.entSub].join('|');
     exExplain(host, 'Top posts', (EX.topicName ? 'Showing only the posts in the topic \u201c' + EX.topicName + '\u201d. ' : '') + 'The search box takes a keyword, or pick a topic name from its suggestions to see only the posts in that topic. Two ways to rank. "Views": posts ranked by observed views; platforms that give no view count are listed separately, ' +
       'ranked by likes + comments + shares, and never ranked as zero views. Views are not comparable across platforms, so the most viewed post is not ' +
       'necessarily the most unusual one. "Viral ranking" has two orders. BIGGEST (default) sorts by where a post\u2019s raw attention (views, else likes + comments + shares) sits among posts of the same ' +
@@ -7787,7 +7794,7 @@
     if (EX.tile === 'viral') {
       q.title = 'A keyword: flood = any form of the word (floods, flooding\u2026) \u00b7 flood relief = both words \u00b7 "flash flood" = exact phrase \u00b7 flood OR landslide = either \u00b7 flood -dam = without dam. Or pick a topic from the suggestions to see only the posts in that topic.';
       var tl = h('datalist', { id: 'ex-topic-list' });
-      T('topic_dim').forEach(function (d) {
+      (EX_SHOW_MACRO ? T('topic_dim') : []).forEach(function (d) {      // macro topic names are hidden; the Security-theme dropdown is the topic filter
         if (d.topic_id === 'unassigned' || !d.label) { return; }
         topicByLabel[String(d.label).toLowerCase()] = d;
         var o = document.createElement('option'); o.value = d.label; o.label = 'topic \u00b7 ' + fmtInt(d.n_posts || 0) + ' posts'; tl.appendChild(o);
@@ -7846,8 +7853,18 @@
       [''].concat(TAX.axis('security_domain').order).forEach(function (k) {
         var o = h('option', { text: k ? exThemeName(k) : 'Any security theme', value: k }); if (EX.theme === k) { o.selected = true; } thsel.appendChild(o);
       });
-      thsel.addEventListener('change', function () { EX.theme = thsel.value; EX.viral = null; EX.st = null; render(); });
+      thsel.addEventListener('change', function () { EX.theme = thsel.value; EX.subtopic = ''; EX.viral = null; EX.st = null; render(); });
       row2.appendChild(thsel);
+      var subDim = (T('dsub_dim') || []).filter(function (d) { return !EX.theme || d.theme === EX.theme; });
+      if (EX.tile !== 'aud' && subDim.length) {      // production subtopics (D0x.Txx): narrow to one; choosing one also sets its parent theme
+        var sbsel = h('select', { class: 'ex-top', id: 'ex-sub', 'aria-label': 'Subtopic',
+                                  title: 'Subtopic from the production labels (D0x.Txx). Only posts production has labelled carry one.' });
+        [{ topic_id: '', label: 'Any subtopic' }].concat(subDim).forEach(function (d) {
+          var o = h('option', { text: d.label, value: d.topic_id }); if (EX.subtopic === d.topic_id) { o.selected = true; } sbsel.appendChild(o);
+        });
+        sbsel.addEventListener('change', function () { EX.subtopic = sbsel.value; if (EX.subtopic) { EX.theme = EX.subtopic.slice(0, 3); } EX.viral = null; EX.st = null; render(); });
+        row2.appendChild(sbsel);
+      }
       if (EX.theme && EX.tile !== 'aud') {
         var tb = h('input', { type: 'checkbox', id: 'ex-theme-all' }); tb.checked = !!EX.themeAll;
         tb.addEventListener('change', function () { EX.themeAll = tb.checked; EX.viral = null; EX.st = null; render(); });
@@ -7860,10 +7877,18 @@
       ub.addEventListener('change', function () { EX.unclass = ub.checked; render(); });
       row2.appendChild(h('label', { class: 'ex-plat-opt' }, [ub, h('span', { text: ' Include Unclassified' })]));
     }
+    if (EX.tile === 'topics') {      // production's own review states: hidden unless asked for
+      [['showNotRel', 'ex-shownr', ' Include Not Relevant'], ['showNeedsRev', 'ex-showrev', ' Include Needs Review']].forEach(function (x) {
+        var cbx = h('input', { type: 'checkbox', id: x[1] });
+        cbx.checked = !!EX[x[0]];
+        cbx.addEventListener('change', function () { EX[x[0]] = cbx.checked; render(); });
+        row2.appendChild(h('label', { class: 'ex-plat-opt', title: 'Posts production marked ' + x[2].trim().replace('Include ', '') + '. Hidden by default so only confident themes show.' }, [cbx, h('span', { text: x[2] })]));
+      });
+    }
     if (EX.tile === 'topics' && !EX.entityUid) {
       var gsel = h('select', { class: 'ex-top', id: 'ex-topic-grain', 'aria-label': 'Topic classification',
-                               title: 'Choose between Security themes (D01–D09) or Macro clusters (t000–t007)' });
-      [['theme', 'Security themes (D01–D09)'], ['macro', 'Macro clusters (t000–t007)']].forEach(function (x) {
+                               title: 'Rank security themes (D01–D09) or their production subtopics (D0x.Txx)' });
+      [['theme', 'Security themes (D01–D09)'], ['sub', 'Subtopics (D0x.Txx)']].concat(EX_SHOW_MACRO ? [['macro', 'Macro clusters (t000–t007)']] : []).forEach(function (x) {
         var o = h('option', { text: x[1], value: x[0] }); if ((EX.topicGrain || 'theme') === x[0]) { o.selected = true; } gsel.appendChild(o);
       });
       gsel.addEventListener('change', function () { EX.topicGrain = gsel.value; render(); });
@@ -7887,7 +7912,7 @@
     var go = h('button', { type: 'button', class: 'df-preset-btn', text: 'Search' });
     go.addEventListener('click', applyQ);
     var rs = h('button', { type: 'button', class: 'df-preset-btn', text: 'Reset' });
-    rs.addEventListener('click', function () { EX.platforms = {}; EX.minPlat = 0; EX.q = ''; EX.topicId = ''; EX.topicName = ''; EX.entityUid = ''; EX.entityName = ''; EX.entType = ''; EX.entSub = ''; EX.audDates = { from: '', to: '' }; EX.audMin = 5; EX.audGapPlat = 'all'; EX.theme = ''; EX.themeAll = false; EX.topicGrain = 'theme'; EX.viral = null; EX.st = null; render(); });
+    rs.addEventListener('click', function () { EX.platforms = {}; EX.minPlat = 0; EX.q = ''; EX.topicId = ''; EX.topicName = ''; EX.entityUid = ''; EX.entityName = ''; EX.entType = ''; EX.entSub = ''; EX.audDates = { from: '', to: '' }; EX.audMin = 5; EX.audGapPlat = 'all'; EX.theme = ''; EX.subtopic = ''; EX.themeAll = false; EX.topicGrain = 'theme'; EX.viral = null; EX.st = null; render(); });
     row2.appendChild(go); row2.appendChild(rs);
     card.appendChild(row2);
     host.appendChild(card);

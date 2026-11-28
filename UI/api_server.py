@@ -45,8 +45,9 @@ DEFAULT_LIMIT = 50
 MAX_LIMIT = 300
 POST_VIRALITY = DATA / "post_virality.parquet"   # scripts/24_post_virality.py; optional, the page works without it
 POST_VIRALITY_V3 = DATA / "post_virality_v3.parquet"   # scripts/24_post_virality_v3.py; optional: evidence tier + empirical-Bayes share rate (spread efficiency) and the "Most efficient" order
-POST_THEME = DATA / "post_theme_v1.parquet"      # scripts/27_post_theme.py: hybrid security theme D01..D09; optional
-POST_THEME_KNN = DATA / "post_theme_knn_v1.parquet"   # scripts/28_theme_knn.py: theme spread to untagged posts by nearest-neighbour voting; optional
+POST_THEME_PROD = DATA / "post_theme_prod_v1.parquet"   # scripts/52_prod_themes.py: production D themes (+ our fallback where production has none); preferred when present
+POST_THEME = POST_THEME_PROD if POST_THEME_PROD.exists() else DATA / "post_theme_v1.parquet"      # scripts/27_post_theme.py: hybrid security theme D01..D09; optional
+POST_THEME_KNN = (DATA / "post_theme_knn_prod_v1.parquet") if POST_THEME_PROD.exists() else DATA / "post_theme_knn_v1.parquet"   # scripts/28_theme_knn.py: theme spread to untagged posts by nearest-neighbour voting; optional
 POST_EVENT_TOPIC = DATA / "post_event_topic_v1.parquet" # scripts/29_post_event_topic.py: event topic A01..A10 (41 subcodes); optional
 POST_DEDUP = DATA / "post_dedup.parquet"         # scripts/25_post_dedup.py: is_first = the first post of an exact-copy group
 RETWEET_SQL = "(coalesce(p.text, '') ILIKE 'RT @%' OR coalesce(p.text, '') ILIKE 'retweet @%')"      # a retweet starts "RT @user:" (or "retweet @user:"); only Twitter / Truth Social mark reposts this way in the data
@@ -125,6 +126,15 @@ def _platform_clause(qs, where, params, col="p.platform"):
 def _theme_clause(qs, where, params):
     """Theme filter (D01..D09). Default = the clear matches: stage-27 high tier (74% right on a fresh sample) plus stage-28 neighbour
     votes of share >= 0.9 (about 75%). `theme_all=1` also takes the stage-27 medium tier (one cue term, 59%). Returns the chosen theme or ''."""
+    sb = qs.get("subtopic", [""])[0].strip().upper()
+    if sb:                                        # a production subtopic D0x.Txx (only production labels carry one; no neighbour vote)
+        if not re.fullmatch(r"D0[1-9]\.T\d{2}", sb):
+            raise ValueError("subtopic must look like D05.T02")
+        if not POST_THEME.exists():
+            raise ValueError("production themes are not built yet: run scripts/52_prod_themes.py")
+        where.append(f"p.post_uid IN (SELECT post_uid FROM read_parquet('{POST_THEME.as_posix()}') WHERE subtopic = ? AND tier = 'high')")
+        params.append(sb)
+        return sb
     th = qs.get("theme", [""])[0].strip()
     if not th:
         return ""
@@ -255,13 +265,13 @@ def build_query(view: str, qs: dict):
         platform = qs.get("platform", [None])[0]
         ent_uid = qs.get("entity_uid", [None])[0]
         ent_sql = "p.post_uid IN (SELECT post_uid FROM geo.entity_mentions WHERE entity_uid = ?)"
-        if re.match(r"^[Dd]\d\d$", topic_id):
+        if re.match(r"^([Dd]\d\d(\.[Tt]\d\d)?|not_relevant|needs_review)$", topic_id):
             if not POST_THEME.exists():
                 raise ValueError("themes are not built yet: run scripts/27_post_theme.py")
             if platform == "youtube_comment":
                 raise ValueError("security themes do not apply to YouTube comments")
-            where.append("pt.theme = ? AND pt.tier IN ('high', 'medium')")
-            params.append(topic_id.upper())
+            where.append(("pt.subtopic = ?" if "." in topic_id else "pt.theme = ?") + " AND pt.tier IN ('high', 'medium')")
+            params.append(topic_id if topic_id in ("not_relevant", "needs_review") else topic_id.upper())
             _platform_clause(qs, where, params)
             if ent_uid:
                 where.append(ent_sql); params.append(ent_uid)
@@ -1171,7 +1181,7 @@ def explore_search_trend(qs: dict) -> dict:
                 "FROM analytics.post_topic pt JOIN m_per ON m_per.post_uid = pt.post_uid GROUP BY 1 HAVING c > 0 ORDER BY c DESC").fetchall()]
             if POST_THEME.exists():
                 sql = (f"SELECT t.theme AS theme, t.tier AS tier, count(*) FILTER (WHERE per = 'cur') AS c, count(*) FILTER (WHERE per = 'prev') AS pv "
-                       f"FROM read_parquet('{POST_THEME.as_posix()}') t JOIN m_per ON m_per.post_uid = t.post_uid WHERE t.theme <> 'unassigned' GROUP BY 1, 2")
+                       f"FROM read_parquet('{POST_THEME.as_posix()}') t JOIN m_per ON m_per.post_uid = t.post_uid WHERE t.theme NOT IN ('unassigned', 'not_relevant', 'needs_review') GROUP BY 1, 2")
                 if POST_THEME_KNN.exists():      # untagged posts that took a theme from their nearest neighbours (disjoint from the rows above)
                     sql += (f" UNION ALL SELECT k.knn_theme, 'neighbour', count(*) FILTER (WHERE per = 'cur'), count(*) FILTER (WHERE per = 'prev') "
                             f"FROM read_parquet('{POST_THEME_KNN.as_posix()}') k JOIN m_per ON m_per.post_uid = k.post_uid WHERE k.knn_theme <> 'unassigned' GROUP BY 1")

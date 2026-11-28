@@ -435,7 +435,9 @@ def load_geo_tables(path: Path, log) -> tuple[dict, dict, str]:
 
 def load_dtheme_tables(log=print) -> dict:
     """Load daily metrics and dim for D01-D09 security themes from post_theme_v1.parquet."""
-    post_theme = ROOT / "data" / "post_theme_v1.parquet"
+    post_theme = ROOT / "data" / "post_theme_prod_v1.parquet"      # production D themes (scripts/52); fall back to our own assignment
+    if not post_theme.exists():
+        post_theme = ROOT / "data" / "post_theme_v1.parquet"
     analytics_db = ROOT / "data" / "analytics.duckdb"
     if not post_theme.exists() or not analytics_db.exists():
         log("  (post_theme_v1 or analytics.duckdb not found; dtheme tables omitted)")
@@ -460,6 +462,15 @@ def load_dtheme_tables(log=print) -> dict:
             GROUP BY 1, 2, 3
         """).fetchdf()
 
+        tm = ROOT / "data" / "theme_metrics_v1.parquet"       # scripts/53: trend statistics per theme x platform x day (optional)
+        if tm.exists():
+            m = pd.read_parquet(tm)
+            m = m[m["grain"] == "theme"][["day", "topic_id", "platform", "surprise", "surprise_q", "alert_flag", "burst_state", "momentum",
+                                          "emergence_score", "support_ok"]].rename(columns={"support_ok": "support_ok_stat"})
+            df_daily = df_daily.merge(m, on=["day", "topic_id", "platform"], how="left")
+            df_daily["support_ok"] = df_daily["support_ok_stat"].fillna(False).astype(bool)      # trend values only where the statistics have support
+            df_daily["alert_flag"] = df_daily["alert_flag"].fillna(False).astype(bool)
+            df_daily = df_daily.drop(columns=["support_ok_stat"])
         import taxonomy as taxonomy_lib
         tax = taxonomy_lib.build()
         sd = tax.get("axes", {}).get("security_domain", {})
@@ -485,10 +496,38 @@ def load_dtheme_tables(log=print) -> dict:
             "n_posts": n_un,
             "description": "no security theme assigned"
         })
+        for tid, nm in (("not_relevant", "Not Relevant (production)"), ("needs_review", "Needs Review (production)")):
+            rows.append({"topic_id": tid, "domain": "Production review status", "topic": nm, "label": nm,
+                         "n_posts": int(df_daily[df_daily["topic_id"] == tid]["V"].sum()),
+                         "description": "production marked these posts " + nm.split(" (")[0] + "; hidden in the dashboard unless the box is ticked"})
         df_dim = pd.DataFrame(rows)
         log(f"  {'dtheme_metrics_daily':22s} {len(df_daily):8,d} rows x {len(df_daily.columns):2d} cols")
         log(f"  {'dtheme_dim':22s} {len(df_dim):8,d} rows x {len(df_dim.columns):2d} cols")
-        return {"dtheme_metrics_daily": df_daily, "dtheme_dim": df_dim}
+        out = {"dtheme_metrics_daily": df_daily, "dtheme_dim": df_dim}
+        # subtopics (D0x.Txx): production's `subtopic` column; only the production-theme file carries it
+        has_sub = "subtopic" in con.execute(f"DESCRIBE SELECT * FROM read_parquet('{post_theme.as_posix()}')").fetchdf()["column_name"].tolist()
+        if has_sub:
+            sub_daily = con.execute(f"""
+                SELECT strftime(p.posted_at, '%Y-%m-%d') AS day, t.subtopic AS topic_id, p.platform, COUNT(*)::DOUBLE AS V,
+                       1.0 AS effort, TRUE AS in_window, TRUE AS support_ok
+                FROM read_parquet('{post_theme.as_posix()}') t JOIN adb.post_facts p ON t.post_uid = p.post_uid
+                WHERE t.subtopic IS NOT NULL AND t.tier IN ('high', 'medium') GROUP BY 1, 2, 3""").fetchdf()
+            sub_dim = con.execute(f"""
+                SELECT t.subtopic AS topic_id, any_value(substr(t.subtopic, 1, 3)) AS theme, any_value(t.subtopic_name) AS topic,
+                       any_value(t.subtopic || ' \u00b7 ' || t.subtopic_name) AS label, COUNT(*)::BIGINT AS n_posts
+                FROM read_parquet('{post_theme.as_posix()}') t
+                WHERE t.subtopic IS NOT NULL AND t.tier IN ('high', 'medium') GROUP BY 1 ORDER BY 1""").fetchdf()
+            if tm.exists():
+                ms = pd.read_parquet(tm)
+                ms = ms[ms["grain"] == "subtopic"][["day", "topic_id", "platform", "surprise", "surprise_q", "alert_flag", "burst_state", "momentum",
+                                                    "emergence_score", "support_ok"]].rename(columns={"support_ok": "support_ok_stat"})
+                sub_daily = sub_daily.merge(ms, on=["day", "topic_id", "platform"], how="left")
+                sub_daily["support_ok"] = sub_daily["support_ok_stat"].fillna(False).astype(bool)
+                sub_daily["alert_flag"] = sub_daily["alert_flag"].fillna(False).astype(bool)
+                sub_daily = sub_daily.drop(columns=["support_ok_stat"])
+            out.update({"dsub_metrics_daily": sub_daily, "dsub_dim": sub_dim})
+            log(f"  {'dsub_metrics_daily':22s} {len(sub_daily):8,d} rows | dsub_dim {len(sub_dim)} subtopics")
+        return out
     except Exception as exc:
         log(f"  !! could not build dtheme tables: {type(exc).__name__}: {exc}")
         return {}

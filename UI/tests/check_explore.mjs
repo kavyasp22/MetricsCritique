@@ -85,8 +85,10 @@ check('Trending security themes (default grain) shows supported columns (Theme, 
 check('Trending security themes hides unsupported metric columns (Emergence, Min q, Alert days, Burst days, Momentum)',
   !['Emergence', 'Min q', 'Alert days', 'Burst days', 'Momentum'].some((c) => topicHead.some((h) => h.includes(c))), topicHead.join(' | '));
 
-// Switch to Macro Clusters to test Macro Topics columns
+// Macro clusters are hidden (EX_SHOW_MACRO=false): the macro checks run only if the dropdown is present
 const grain = doc.getElementById('ex-topic-grain');
+check('macro grain dropdown is hidden (topics are the production themes)', !grain);
+if (grain) {
 grain.value = 'macro';
 grain.dispatchEvent(new dom.window.Event('change'));
 await wait(500);
@@ -97,6 +99,7 @@ grain.value = 'theme';
 grain.dispatchEvent(new dom.window.Event('change'));
 await wait(500);
 
+}
 const topicNames = [...view().querySelectorAll('.tv table tbody tr')].map((tr) => tr.children[0].textContent.trim());
 check('Unclassified is left out of Trending Topics by default', !topicNames.includes('Unclassified'), topicNames.join(', '));
 const stages = [...view().querySelectorAll('.tv table tbody tr')].map((tr) => tr.children[topicHead.findIndex((x) => x.includes('Stage'))].textContent.trim());
@@ -191,11 +194,13 @@ check('a search with no match empties Trending Topics', view().querySelectorAll(
     await wait(600);
   }
   await rows('topics');
+  if (doc.getElementById('ex-topic-grain')) {
   const names = [...view().querySelectorAll('.tv table tbody tr')].map((tr) => tr.children[0].textContent);
   check('the merged t004 + t005 topic names both subjects in its label (pakistan + bangladesh)', names.some((n) => /^Geopolitics \/ Neighbourhood \(pakistan \+ bangladesh\)$/.test(n)), names.join(' | '));
   const note = view().querySelector('.ex-warn');
   check('a topic holding 30%+ of all collected posts gets a visible note (China topic, about 44%)', !!note && /Geopolitics \/ China.* holds \d+% of all collected posts/.test(note.textContent) && /mixture/.test(note.textContent), note ? note.textContent.slice(0, 120) : 'no note');
   check('only the catch-all is flagged (no other topic is named in the note)', !!note && (note.textContent.match(/holds \d+%/g) || []).length === 1);
+  }
 }
 // Viral Posts: the search box takes a keyword or a topic name
 {
