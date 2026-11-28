@@ -65,6 +65,7 @@ check('Trending Topics shows "why" cards (up to 5)', why.length > 0 && why.lengt
 check('each D-Themes card has plain-language bullets with posts, trending rank, alert-day line and stage (emergence shown only when the series has support)',
   [...why].every((c) => { const t = c.textContent; return /posts between/.test(t) && /Rank \d+ of \d+ themes in this view \(ranked by growth against the previous period\)/.test(t) && /Stage (rising|starting|declining|steady|peak|too little data)/.test(t) && /(statistically significant|No day with)/.test(t) && (!/Emergence score/.test(t) || /surprise and acceleration only/.test(t)); }));
 
+check('the Include Unclassified box is gone from Trending Topics', !doc.getElementById('ex-unclass') && ![...doc.querySelectorAll('#explore-view .tv table tbody tr')].some((tr) => /unassigned|Unclassified/i.test(tr.children[0].textContent)));
 // Macro clusters are hidden (EX_SHOW_MACRO=false): the macro checks run only if the dropdown is present
 const grainSel = doc.getElementById('ex-topic-grain');
 check('the macro option is gone from the grain dropdown (themes and subtopics only)', !!grainSel && ![...grainSel.options].some((o) => o.value === 'macro'));

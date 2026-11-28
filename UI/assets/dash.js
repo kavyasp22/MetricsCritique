@@ -5647,7 +5647,7 @@
   var EX_ALL = 100000;     // "Show all": every row of a list; post lists are cut to the server limit below
   var EX_POST_CAP = 300;   // api_server MAX_LIMIT: most posts one list can fetch
   var EX_SHOW_MACRO = false;     // macro topics (t000-t007) are retired from Explore; this flag now only hides them in the Overview and Detailed views
-  var EX = { tile: 'topics', platforms: {}, q: '', entityUid: '', entityName: '', entType: '', entSub: '', terms: [], spreadMode: 'cards', spreadLimit: 10, top: 25, unclass: false, showNotRel: false, showNeedsRev: false, subtopic: '', minPlat: 0, entTop: null, vrank: 'views', vper: 0, vthresh: 'all', rt: 'include', floor: 'top10', vorder: 'biggest', theme: '', themeAll: false, topicGrain: 'theme',
+  var EX = { tile: 'topics', platforms: {}, q: '', entityUid: '', entityName: '', entType: '', entSub: '', terms: [], spreadMode: 'cards', spreadLimit: 10, top: 25, showNotRel: false, showNeedsRev: false, subtopic: '', minPlat: 0, entTop: null, vrank: 'views', vper: 0, vthresh: 'all', rt: 'include', floor: 'top10', vorder: 'biggest', theme: '', themeAll: false, topicGrain: 'theme',
              viral: null, viralKey: '', st: null, stKey: '', scn: null, scnKey: '', aud: null, audKey: '', audBasis: 'post', audDates: { from: '', to: '' }, audMin: 5, audGapPlat: 'all' };
   var EX_TILES = [
     { k: 'topics', t: 'Trending Topics', s: "What's gaining attention?",
@@ -5846,7 +5846,7 @@
         top_platform: topP || null, top_share: topP && o.cur ? o.platV[topP] / o.cur : null,
         plat_names: Object.keys(o.plats)
       };
-    }).filter(function (r) { return r.posts > 0 && exTextOk(r.topic) && (EX.unclass || r.topic !== 'Unclassified') && (isTheme ? (EX.showNotRel || r.topic_id !== 'not_relevant') && (EX.showNeedsRev || r.topic_id !== 'needs_review') : true); });
+    }).filter(function (r) { return r.posts > 0 && exTextOk(r.topic) && r.topic_id !== 'unassigned' && (isTheme ? (EX.showNotRel || r.topic_id !== 'not_relevant') && (EX.showNeedsRev || r.topic_id !== 'needs_review') : true); });
     var stageItems = topicRows.map(function (r) { return { stage: r.stage, test: r.stage_test, startOk: r.stage_start_ok }; });
     exApplyStageTests(stageItems);                 // one Benjamini-Hochberg correction over the topics in view
     topicRows.forEach(function (r, i2) { r.stage = stageItems[i2].stage; });
@@ -5897,7 +5897,7 @@
         var o = by[t], w = whole[t], ok = o.prev >= EX_RULES.entGrowthMinPrev && o.cur >= EX_RULES.entGrowthMinCur;
         return { topic_id: t, topic: exThemeName(t), cur: o.cur, prev: o.prev, growth: ok ? (o.cur - o.prev) / o.prev : null,
           emergence: w ? w.emergence : null, alert_days: w ? w.alert_days : null, stage: w ? w.stage : null };
-      }).filter(function (r) { return r.cur > 0 && exTextOk(r.topic) && (EX.unclass || r.topic !== 'Unclassified'); })
+      }).filter(function (r) { return r.cur > 0 && exTextOk(r.topic); })
         .sort(function (a, b) { return b.cur - a.cur || (b.growth == null ? -1 : b.growth) - (a.growth == null ? -1 : a.growth); }).slice(0, EX.top);
       tableView(body, [
         { k: 'topic', label: 'Topic' },
@@ -6359,7 +6359,7 @@
         ['Emergence', 'Rank blend of volume surprise (0.40) and acceleration (0.25)', 'Themes have no semantic-novelty or days-to-threshold part, so this score is not comparable with an old macro-topic Emergence score. Read it as a ranking within this view, not a probability.'],
         ['Burst days / Momentum', 'Kleinberg burst on the theme\u2019s daily counts / EMA7 \u2212 EMA21 of daily growth', 'Momentum is the recent direction of volume, not a forecast. Blank (\u2014) means too little data, never zero.'],
         ['Platforms', 'Platform count', 'Number of distinct platforms on which the security theme was observed.'],
-        ['Left out', 'Unassigned', 'Posts not assigned to a security theme are excluded unless \u201cInclude Unclassified\u201d is ticked.']
+        ['Left out', 'Unassigned', 'Posts with no theme (neither production nor our fallback assigned one) are never listed.']
       ];
     }
     var tb = h('table', { class: 'ex-method-t' });
@@ -7745,12 +7745,6 @@
         tb.addEventListener('change', function () { EX.themeAll = tb.checked; EX.viral = null; EX.st = null; render(); });
         row2.appendChild(h('label', { class: 'ex-plat-opt', title: 'Also include posts with a weaker match (about 59% right)' }, [tb, h('span', { text: ' Include lower-confidence' })]));
       }
-    }
-    if (EX.tile === 'topics') {
-      var ub = h('input', { type: 'checkbox', id: 'ex-unclass' });
-      ub.checked = !!EX.unclass;
-      ub.addEventListener('change', function () { EX.unclass = ub.checked; render(); });
-      row2.appendChild(h('label', { class: 'ex-plat-opt' }, [ub, h('span', { text: ' Include Unclassified' })]));
     }
     if (EX.tile === 'topics') {      // production's own review states: hidden unless asked for
       [['showNotRel', 'ex-shownr', ' Include Not Relevant'], ['showNeedsRev', 'ex-showrev', ' Include Needs Review']].forEach(function (x) {

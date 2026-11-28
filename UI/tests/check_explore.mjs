@@ -104,10 +104,7 @@ const topicNames = [...view().querySelectorAll('.tv table tbody tr')].map((tr) =
 check('Unclassified is left out of Trending Topics by default', !topicNames.includes('Unclassified'), topicNames.join(', '));
 const stages = [...view().querySelectorAll('.tv table tbody tr')].map((tr) => tr.children[topicHead.findIndex((x) => x.includes('Stage'))].textContent.trim());
 check('stage is one of the defined labels', stages.every((s) => ['starting', 'rising', 'peak', 'steady', 'declining', 'too little data'].includes(s)), [...new Set(stages)].join(', '));
-const cb = doc.getElementById('ex-unclass'); cb.checked = true; cb.dispatchEvent(new dom.window.Event('change')); await wait(500);
-check('ticking Include Unclassified brings it back',
-  [...view().querySelectorAll('.tv table tbody tr')].some((tr) => tr.children[0].textContent.trim() === 'Unclassified'));
-const cb2 = doc.getElementById('ex-unclass'); cb2.checked = false; cb2.dispatchEvent(new dom.window.Event('change')); await wait(400);
+check('the Include Unclassified box is gone and no unassigned row is listed', !doc.getElementById('ex-unclass') && !topicNames.some((n) => /unassigned|Unclassified/i.test(n)), topicNames.join(', '));
 {
   const row = view().querySelector('.tv table tbody tr');
   drillCalls.length = 0; row.click(); await wait(500);

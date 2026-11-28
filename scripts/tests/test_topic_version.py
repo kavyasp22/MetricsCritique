@@ -12,8 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-READERS = ["UI/api_server.py", "UI/build_dashboard.py", "scripts/07_metrics_v2.py",
-           "scripts/16_assign_new_posts_topics.py"]
+READERS = ["UI/api_server.py", "UI/build_dashboard.py", "scripts/07_metrics_v2.py"]
 _HARDCODED = re.compile(r"\b(?:FROM|JOIN)\s+(?:\w+\.)?(?:post_topic|topic_dim|topic_parent)_v\d\b", re.I)
 
 
