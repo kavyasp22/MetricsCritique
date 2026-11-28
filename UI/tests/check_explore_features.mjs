@@ -205,14 +205,13 @@ check('Trending Topics shows the entity picker (type, subtype, name)', !!doc.get
 check('with an entity chosen the page asks the entity-topics API with the entity id and the previous period',
   entCalls.length > 0 && /entity_uid=location%3A/.test(entCalls[0]) && /prev_from=/.test(entCalls[0]) && /prev_to=/.test(entCalls[0]), entCalls[0] || '');
 const eth = [...view().querySelectorAll('.tv thead th .th-label')].map((x) => x.textContent);
-check('entity table names the entity count and labels the topic-level columns "whole topic"',
-  eth.some((x) => /^Posts naming /.test(x)) && eth.includes('Emergence (whole topic)') && eth.includes('Alert days (whole topic)') && eth.includes('Stage (whole topic)'), eth.join(' | '));
+check('entity table names the entity count and labels the topic-level columns "whole theme"',
+  eth.some((x) => /^Posts naming /.test(x)) && eth.includes('Emergence (whole theme)') && eth.includes('Alert days (whole theme)') && eth.includes('Stage (whole theme)'), eth.join(' | '));
 const erows = [...view().querySelectorAll('.tv table tbody tr')];
 const firstCells = erows.map((tr) => tr.children[1].textContent.replace(/[\s,]/g, ''));
 check('rows are sorted by posts naming the entity (highest first)', erows.length > 0 && Number(firstCells[0]) >= Number(firstCells[firstCells.length - 1]), firstCells.join(','));
-check('topics t004 and t005 are merged into one row (1 + 2 posts = 3)', firstCells.filter((c) => c === '3').length === 1 && erows.length === 3, firstCells.join(','));
 check('a platform whose entities stop early is named in a warning (twitter, 2026-07-23); a complete one is not', /twitter \(entities end 2026-07-23\)/.test(view().textContent) && !/mastodon \(entities end/.test(view().textContent));
-check('the explanation names the entity and says emergence/stage are the whole topic', /whole topic/.test(view().textContent) && /YouTube comments carry no entity mentions/.test(view().textContent));
+check('the explanation names the entity and says emergence/stage are the whole theme', /whole theme/.test(view().textContent) && /YouTube comments carry no entity mentions/.test(view().textContent));
 drillCalls.length = 0;
 erows[0].click(); await wait(700);
 check('clicking a row opens the posts of that entity in that topic (drill gets topic_id and entity_uid)',
@@ -221,7 +220,7 @@ doc.getElementById('drill-close')?.click(); await wait(200);
 const rs0 = [...doc.querySelectorAll('#explore-view .df-preset-btn')].find((x) => x.textContent === 'Reset');
 rs0.click(); await wait(600);
 check('after Reset the normal Trending Topics table is back (no entity columns)',
-  ![...view().querySelectorAll('.tv thead th .th-label')].some((x) => /whole topic/.test(x.textContent)));
+  ![...view().querySelectorAll('.tv thead th .th-label')].some((x) => /whole theme/.test(x.textContent)));
 const entBack = [...opts][0];
 
 // ---- drill paging ----
@@ -237,6 +236,27 @@ check('Show more appends the next page (offset=60) and the button goes away', do
   `${doc.querySelectorAll('#drill-body .dr-row').length} rows`);
 check('the subtitle count follows the paging', /Showing 110 of 110/.test(doc.getElementById('drill-sub').textContent), doc.getElementById('drill-sub').textContent);
 
+// sentiment by production theme and subtopic (macro topics retired)
+await tile('sent'); await wait(700);
+{
+  const txt = doc.querySelector('#explore-view').textContent;
+  const labels = [...doc.querySelectorAll('#explore-view .tv')].map((t) => (t.querySelector('thead th')?.textContent || '') + '|' + t.querySelectorAll('tbody tr').length);
+  const firstCells = (hd) => [...doc.querySelectorAll('#explore-view .tv')].filter((t) => (t.querySelector('thead th')?.textContent || '').startsWith(hd)).flatMap((t) => [...t.querySelectorAll('tbody tr')].map((tr) => tr.children[0].textContent.trim()));
+  const th = firstCells('Theme'), sb = firstCells('Subtopic');
+  check('Sentiment shows Tone by theme (D01..D09 rows) and Tone by subtopic (D0x.Txx rows)', /Tone by theme/.test(txt) && /Tone by subtopic/.test(txt) && th.length > 3 && th.every((n) => /^D0\d ·/.test(n)) && sb.length > 5 && sb.every((n) => /^D0\d\.T\d\d/.test(n)), labels.join(' ; '));
+  check('Sentiment no longer shows macro topic rows', !/Tone by topic/.test(txt) && !/Geopolitics \//.test(txt));
+}
+// no macro topic anywhere in Explore; the Viral breakout groups run on production themes / subtopics
+{
+  const macro = /\bt00\d\b|Geopolitics \/|Macro cluster|Unclassified \/|Neighbourhood/;
+  for (const k of ['topics', 'viral', 'sent', 'spread']) {
+    await tile(k); await wait(500);
+    { const tx = doc.querySelector('#explore-view').textContent; const m = tx.match(macro); check(`Explore tile "${k}" shows no macro topic`, !m, m ? tx.slice(Math.max(0, m.index - 60), m.index + 60) : k); }
+  }
+  await tile('viral'); await wait(600);
+  const vRows = [...doc.querySelectorAll('#explore-view .tv table tbody tr')].map((tr) => tr.children[0].textContent.trim());
+  check('Viral breakout groups are theme x platform rows', vRows.length > 0 && vRows.every((n) => /^D0\d ·/.test(n)), vRows.slice(0, 3).join(' | '));
+}
 check('zero script errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 console.log(`\nResults: ${ok} passed, ${bad} failed`);
 process.exit(bad ? 1 : 0);

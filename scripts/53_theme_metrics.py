@@ -68,16 +68,17 @@ def series_stats(counts: np.ndarray, effort: np.ndarray) -> pd.DataFrame:
         p_ex[t] = S.exceedance_p(counts[t], fa, midp=False)
         p_mid[t] = S.exceedance_p(counts[t], fa, midp=True)
     ok = (bdays >= P["baseline_min_days"]) & (bmean >= P["baseline_min_mean"]) & (counts >= P["support_min_v"])
+    log_rate_ = log_rate
     burst_ok = n >= P["baseline_min_days"] and float(np.mean(counts)) >= P["baseline_min_mean"]
     if burst_ok:
         br = S.detect_bursts(counts, baseline_mu=mu, min_days_kleinberg=P["burst_min_days"], min_total_kleinberg=P["burst_min_total"],
                              min_mean_kleinberg=P["burst_min_mean"], s=P["burst_s"], gamma=P["burst_gamma"], cusum_h=P["burst_cusum_h"])
-        bstate, bmethod = np.asarray(br.state, dtype=float), br.method
+        bstate, bmethod, bint = np.asarray(br.state, dtype=float), br.method, np.asarray(br.intensity, dtype=float)
     else:
-        bstate, bmethod = np.full(n, np.nan), None
+        bstate, bmethod, bint = np.full(n, np.nan), None, np.full(n, np.nan)
     return pd.DataFrame({"V": counts, "effort": effort, "baseline_mu": mu, "baseline_days": bdays, "surprise_p": p_ex, "_p_fdr": p_mid,
                          "surprise": S.surprise_from_p(p_ex), "momentum": mom.to_numpy(), "accel_smooth": accel, "support_ok": ok,
-                         "burst_state": bstate, "burst_method": bmethod})
+                         "burst_state": bstate, "burst_method": bmethod, "burst_intensity": bint, "log_rate": log_rate_})
 
 
 def build(grain: str, base: pd.DataFrame, expo: dict, days_by_plat: dict) -> pd.DataFrame:
@@ -97,6 +98,7 @@ def build(grain: str, base: pd.DataFrame, expo: dict, days_by_plat: dict) -> pd.
         s = series_stats(v, ef)
         s.insert(0, "day", cal); s.insert(1, "topic_id", sid); s.insert(2, "platform", plat)
         parts.append(s)
+
     panel = pd.concat(parts, ignore_index=True)
     panel["surprise_q"] = np.nan
     gated = panel.support_ok & panel._p_fdr.notna()
@@ -111,7 +113,7 @@ def build(grain: str, base: pd.DataFrame, expo: dict, days_by_plat: dict) -> pd.
     thr = np.nanquantile(panel.emergence_score, P["emergence_alert_pct"])
     panel["emergence_flag"] = ((panel.emergence_score >= thr) & (panel.surprise_q < P["fdr_alpha"])).fillna(False)
     panel["grain"] = grain
-    return panel.drop(columns=["_p_fdr"])
+    return panel.drop(columns=["_p_fdr", "log_rate"])
 
 
 def main() -> int:

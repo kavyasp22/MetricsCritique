@@ -26,6 +26,8 @@ def refresh(json_path: Path, gz_path: Path, dry_run: bool = False) -> dict:
     if not frames:
         raise SystemExit("no dtheme tables built; snapshot left untouched")
     payload = json.loads(json_path.read_text(encoding="utf-8"))
+    for gone in ("dtheme_burst_episodes", "dtheme_persistence"):      # tried and dropped (Trend Lifecycle is not an Explore tile)
+        payload["tables"].pop(gone, None)
     report = {}
     for name, df in frames.items():
         t = frame_to_columnar(df, name)

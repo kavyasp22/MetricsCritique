@@ -471,6 +471,11 @@ def load_dtheme_tables(log=print) -> dict:
             df_daily["support_ok"] = df_daily["support_ok_stat"].fillna(False).astype(bool)      # trend values only where the statistics have support
             df_daily["alert_flag"] = df_daily["alert_flag"].fillna(False).astype(bool)
             df_daily = df_daily.drop(columns=["support_ok_stat"])
+        tt = ROOT / "data" / "theme_tone_v1.parquet"           # scripts/54: tone per theme / subtopic x platform x day (optional)
+        tone = pd.read_parquet(tt) if tt.exists() else None
+        if tone is not None:
+            df_daily = df_daily.merge(tone[tone["grain"] == "theme"][["day", "topic_id", "platform", "tone_n", "tone_pos_n", "tone_neg_n", "tone_mean", "tone_eb", "tone_drift_z", "tone_drift_flag",
+                                                              "virality_pct", "virality_n", "observed_views", "engagement_proxy"]], on=["day", "topic_id", "platform"], how="left")
         import taxonomy as taxonomy_lib
         tax = taxonomy_lib.build()
         sd = tax.get("axes", {}).get("security_domain", {})
@@ -525,8 +530,10 @@ def load_dtheme_tables(log=print) -> dict:
                 sub_daily["support_ok"] = sub_daily["support_ok_stat"].fillna(False).astype(bool)
                 sub_daily["alert_flag"] = sub_daily["alert_flag"].fillna(False).astype(bool)
                 sub_daily = sub_daily.drop(columns=["support_ok_stat"])
+            if tone is not None:
+                sub_daily = sub_daily.merge(tone[tone["grain"] == "subtopic"][["day", "topic_id", "platform", "tone_n", "tone_pos_n", "tone_neg_n", "tone_mean", "tone_eb", "tone_drift_z", "tone_drift_flag",
+                                                              "virality_pct", "virality_n", "observed_views", "engagement_proxy"]], on=["day", "topic_id", "platform"], how="left")
             out.update({"dsub_metrics_daily": sub_daily, "dsub_dim": sub_dim})
-            log(f"  {'dsub_metrics_daily':22s} {len(sub_daily):8,d} rows | dsub_dim {len(sub_dim)} subtopics")
         return out
     except Exception as exc:
         log(f"  !! could not build dtheme tables: {type(exc).__name__}: {exc}")

@@ -5646,8 +5646,8 @@
 
   var EX_ALL = 100000;     // "Show all": every row of a list; post lists are cut to the server limit below
   var EX_POST_CAP = 300;   // api_server MAX_LIMIT: most posts one list can fetch
-  var EX_SHOW_MACRO = false;     // macro clusters (t000-t007) are hidden: topics are the production themes D01-D09; set true to bring the macro choice back
-  var EX = { tile: 'topics', platforms: {}, q: '', entityUid: '', entityName: '', entType: '', entSub: '', terms: [], spreadMode: 'cards', spreadLimit: 10, top: 25, unclass: false, showNotRel: false, showNeedsRev: false, subtopic: '', minPlat: 0, entTop: null, vrank: 'views', vper: 0, vthresh: 'all', rt: 'include', floor: 'top10', vorder: 'biggest', topicId: '', topicName: '', theme: '', themeAll: false, topicGrain: 'theme',
+  var EX_SHOW_MACRO = false;     // macro topics (t000-t007) are retired from Explore; this flag now only hides them in the Overview and Detailed views
+  var EX = { tile: 'topics', platforms: {}, q: '', entityUid: '', entityName: '', entType: '', entSub: '', terms: [], spreadMode: 'cards', spreadLimit: 10, top: 25, unclass: false, showNotRel: false, showNeedsRev: false, subtopic: '', minPlat: 0, entTop: null, vrank: 'views', vper: 0, vthresh: 'all', rt: 'include', floor: 'top10', vorder: 'biggest', theme: '', themeAll: false, topicGrain: 'theme',
              viral: null, viralKey: '', st: null, stKey: '', scn: null, scnKey: '', aud: null, audKey: '', audBasis: 'post', audDates: { from: '', to: '' }, audMin: 5, audGapPlat: 'all' };
   var EX_TILES = [
     { k: 'topics', t: 'Trending Topics', s: "What's gaining attention?",
@@ -5682,7 +5682,6 @@
 
   function exAnyPlat() { return Object.keys(EX.platforms).some(function (k) { return EX.platforms[k]; }); }
   function exPlatOk(p) { return !exAnyPlat() || !!EX.platforms[p]; }
-  function exTid(t) { return t === 't005' ? 't004' : t; }
   function exDays() {
     return ALLDAYS.filter(function (d) { return d >= S.from && d <= S.to; });
   }
@@ -5798,15 +5797,15 @@
   }
   function exSeriesStage(daily, days, prevTotal) { var sd = exStageDetail(daily, days, prevTotal); exApplyStageTests([sd]); return sd.stage; }
 
-  function exTopicRows(forceMacro) {
-    var isTheme = !forceMacro && (!EX_SHOW_MACRO || EX.topicGrain !== 'macro') && T('dtheme_metrics_daily') && T('dtheme_metrics_daily').length > 0;
+  function exTopicRows() {
+    var isTheme = true;      // topics are the production themes (D01–D09) or their subtopics; macro topics are retired
     var isSub = isTheme && EX.topicGrain === 'sub' && (T('dsub_dim') || []).length > 0;      // grain 'Subtopics': one row per production subtopic
-    var g = exCells(isSub ? 'dsub_metrics_daily' : isTheme ? 'dtheme_metrics_daily' : 'metrics_daily'), by = {};
+    var g = exCells(isSub ? 'dsub_metrics_daily' : 'dtheme_metrics_daily'), by = {};
     var dayTot = {};      // themes: all posts of each day (every theme, incl. unassigned) = the exposure, so the stage tests a theme's SHARE and growth in collection is not read as a trend
     if (isTheme) { exCells('dtheme_metrics_daily').cells.forEach(function (c) { dayTot[c.d] = (dayTot[c.d] || 0) + (c.r.V || 0); }); }
     var subName = {}; if (isSub) { T('dsub_dim').forEach(function (d) { subName[d.topic_id] = d.label; }); }
     g.cells.forEach(function (c) {
-      var r = c.r, tid = isTheme ? r.topic_id : exTid(r.topic_id);
+      var r = c.r, tid = r.topic_id;
       var o = by[tid] || (by[tid] = { topic_id: tid, cur: 0, prev: 0, plats: {}, alertDays: {}, emer: null, minq: null,
         mom: null, momDay: '', burstDays: {}, daily: {}, platV: {} });
       if (c.inPrev) { o.prev += (r.V || 0); }
@@ -5825,12 +5824,11 @@
       if (isNum(r.momentum) && c.d >= o.momDay) { o.mom = r.momentum; o.momDay = c.d; }
     });
     var toDay = g.days[g.days.length - 1] || S.to;
-    var eps = T('burst_episodes').filter(function (e) { return exPlatOk(e.platform); });
     var topicRows = Object.keys(by).map(function (tid) {
       var o = by[tid], ok = o.prev >= EX_RULES.growthMinPrev && o.cur >= EX_RULES.growthMinCur;
       var sd = exStageDetail(o.daily, g.days, o.prev);
       var topP = Object.keys(o.platV).sort(function (x, y) { return o.platV[y] - o.platV[x]; })[0];
-      var lbl = topicLabel(tid);
+      var lbl = tid;
       if (isTheme && tid !== 'unassigned' && tid !== 'not_relevant' && tid !== 'needs_review') {
         lbl = exThemeName(tid);
       }
@@ -5873,8 +5871,8 @@
     var nm = EX.entityName || EX.entityUid;
     exExplain(host, 'Topics for ' + nm, 'Each row is a topic in which posts name ' + nm + '. "Posts naming" counts posts in the selected days that mention it; ' +
       '"Previous period" is the same number of days directly before. Growth is shown with at least ' + EX_RULES.entGrowthMinPrev + ' earlier and ' + EX_RULES.entGrowthMinCur +
-      ' current posts. Only posts are counted: YouTube comments carry no entity mentions. Emergence, alert days and stage are the whole topic’s ' +
-      '(the pipeline does not compute them per entity), so they show how the topic itself is behaving, not the entity. Click a row to open the posts naming ' + nm + ' in that topic.');
+      ' current posts. Only posts are counted: YouTube comments carry no entity mentions. Emergence, alert days and stage are the whole theme’s ' +
+      '(the pipeline does not compute them per entity), so they show how the theme itself is behaving, not the entity. Click a row to open the posts naming ' + nm + ' in that topic.');
     var body = h('div', { class: 'ex-ent-topics' });
     host.appendChild(body);
     function paint(d) {
@@ -5889,15 +5887,15 @@
           '. Posts on those platforms after that day are not counted, so counts for this entity can be lower than the real activity.' }));
       }
       var whole = {};
-      exTopicRows(true).forEach(function (r) { whole[r.topic_id] = r; });
+      exTopicRows().forEach(function (r) { whole[r.topic_id] = r; });      // the whole theme's stats (themes are the topics)
       var by = {};
       d.rows.forEach(function (r) {
-        var t = exTid(r.topic_id), o = by[t] || (by[t] = { topic_id: t, cur: 0, prev: 0 });
+        var t = r.topic_id, o = by[t] || (by[t] = { topic_id: t, cur: 0, prev: 0 });
         o.cur += r.n_cur; o.prev += r.n_prev;
       });
       var rows = Object.keys(by).map(function (t) {
         var o = by[t], w = whole[t], ok = o.prev >= EX_RULES.entGrowthMinPrev && o.cur >= EX_RULES.entGrowthMinCur;
-        return { topic_id: t, topic: topicLabel(t), cur: o.cur, prev: o.prev, growth: ok ? (o.cur - o.prev) / o.prev : null,
+        return { topic_id: t, topic: exThemeName(t), cur: o.cur, prev: o.prev, growth: ok ? (o.cur - o.prev) / o.prev : null,
           emergence: w ? w.emergence : null, alert_days: w ? w.alert_days : null, stage: w ? w.stage : null };
       }).filter(function (r) { return r.cur > 0 && exTextOk(r.topic) && (EX.unclass || r.topic !== 'Unclassified'); })
         .sort(function (a, b) { return b.cur - a.cur || (b.growth == null ? -1 : b.growth) - (a.growth == null ? -1 : a.growth); }).slice(0, EX.top);
@@ -5906,9 +5904,9 @@
         { k: 'cur', label: 'Posts naming ' + nm, num: true, fmt: fmtInt },
         { k: 'prev', label: 'Previous period', num: true, fmt: fmtInt },
         { k: 'growth', label: 'Growth', num: true, fmt: function (v) { return v == null ? '—' : (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; } },
-        { k: 'emergence', label: 'Emergence (whole topic)', num: true, fmt: function (v) { return v == null ? '—' : Number(v).toFixed(2); } },
-        { k: 'alert_days', label: 'Alert days (whole topic)', num: true, fmt: function (v) { return v == null ? '—' : v; } },
-        { k: 'stage', label: 'Stage (whole topic)' }
+        { k: 'emergence', label: 'Emergence (whole theme)', num: true, fmt: function (v) { return v == null ? '—' : Number(v).toFixed(2); } },
+        { k: 'alert_days', label: 'Alert days (whole theme)', num: true, fmt: function (v) { return v == null ? '—' : v; } },
+        { k: 'stage', label: 'Stage (whole theme)' }
       ], rows, {
         label: 'Topics naming ' + nm + ' (' + rows.length + ')',
         rowDrill: function (r) { return { view: 'topic', params: exDrillParams({ topic_id: r.topic_id, entity_uid: EX.entityUid, sort: 'engagement' }, true), title: r.topic + ' · ' + nm, subtitle: S.from + ' → ' + S.to }; }
@@ -6010,7 +6008,7 @@
               pbox.appendChild(exPostCard(x, !!x.views));
             });
           var nb = h('button', { type: 'button', class: 'df-preset-btn', text: 'Narrow the keyword search to posts naming ' + o.name });
-          nb.addEventListener('click', function () { EX.q = (EX.q ? EX.q + ' ' : '') + '"' + o.name + '"'; EX.entType = ''; EX.entSub = ''; EX.topicId = ''; EX.viral = null; EX.st = null; render(); });
+          nb.addEventListener('click', function () { EX.q = (EX.q ? EX.q + ' ' : '') + '"' + o.name + '"'; EX.entType = ''; EX.entSub = ''; EX.viral = null; EX.st = null; render(); });
           pbox.appendChild(nb);
         });
         wrap.insertBefore(b, wrap.firstChild);
@@ -6138,7 +6136,7 @@
               v.with_views.concat(v.without_views).slice(0, 3).forEach(function (x) { box.appendChild(exPostCard(x, !!x.views)); });
               if (!v.with_views.length && !v.without_views.length) { empty(box, 'No post with a view or engagement counter names them in this search.'); }
               var nb = h('button', { type: 'button', class: 'df-preset-btn', text: 'Narrow the whole search to posts naming ' + r.name });
-              nb.addEventListener('click', function () { EX.q = qBase(r.name); EX.entType = ''; EX.entSub = ''; EX.topicId = ''; EX.viral = null; EX.st = null; render(); });
+              nb.addEventListener('click', function () { EX.q = qBase(r.name); EX.entType = ''; EX.entSub = ''; EX.viral = null; EX.st = null; render(); });
               box.appendChild(nb);
             }).catch(function (err) { box.textContent = ''; empty(box, 'Could not load posts: ' + err.message); });
           });
@@ -6174,21 +6172,7 @@
       body.appendChild(platDet);
       // ---- related trending: topics, themes, people / organisations / places, hashtags (collapsible)
       var words = (d.terms || []).map(function (w) { return String(w).toLowerCase(); });
-      var whole = {}; exTopicRows().forEach(function (r) { whole[r.topic_id] = r; });
-      var tmap = {};
-      d.topics.forEach(function (r) { var t = exTid(r.topic_id), o = tmap[t] || (tmap[t] = { n: 0, pv: 0, nkw: r.n_keyword || 0 }); o.n += r.n; o.pv += r.n_prev; if (r.n_keyword) { o.nkw = r.n_keyword; } });
-      var rule = d.topic_rule || {};
-      var minM = rule.min_matches || 3, minKwS = rule.min_kw_share || 0.05;
-      var allTopicRows = Object.keys(tmap).map(function (t) {
-        var w = whole[t], nm = tmap[t].n, nkw = tmap[t].nkw || d.n_cur || 1;
-        var passes = !rule.applies || (nm >= minM && nm / nkw >= minKwS);
-        return { tag: exRelTag(nm, tmap[t].pv), label: topicLabel(t), n: nm, pv: tmap[t].pv, passes: passes,
-          tip: Math.round(nm / d.n_cur * 100) + '% of these posts' + (w ? '. The whole topic is: ' + w.stage + (w.emergence != null ? ', emergence ' + Number(w.emergence).toFixed(2) : '') : '') + '. Click to open its posts.',
-          go: function () { EX.topicId = t; EX.topicName = topicLabel(t); EX.tile = 'viral'; EX.viral = null; render(); } };
-      });
-      var topicRows = allTopicRows.filter(function (r) { return r.passes; });
-      var topicHidden = allTopicRows.length - topicRows.length;
-      var thm = {};
+            var thm = {};
       d.themes.forEach(function (r) { var o = thm[r.theme] || (thm[r.theme] = { n: 0, pv: 0, med: 0 }); if (r.tier === 'medium') { o.med += r.n; if (EX.themeAll) { o.n += r.n; o.pv += r.n_prev; } } else { o.n += r.n; o.pv += r.n_prev; } });
       var thRule = d.theme_rule || {};
       var thMinM = thRule.min_matches || 3, thMinS = thRule.min_kw_share || 0.03;
@@ -6200,17 +6184,6 @@
       });
       var themeRows = allThemeRows.filter(function (r) { return r.passes; });
       var themeHidden = allThemeRows.length - themeRows.length;
-      var subRule = d.subtopic_rule || {};
-      var subMinM = subRule.min_matches || 3, subMinS = subRule.min_sub_share || 0.15;
-      var allSubRows = (d.subtopics || []).map(function (s) {
-        var passes = !subRule.applies || (s.n >= subMinM && (s.n_sub_total ? s.n / s.n_sub_total : 0) >= subMinS);
-        var subSharePct = s.n_sub_total ? Math.round(s.n / s.n_sub_total * 100) : 0;
-        return { tag: exRelTag(s.n, s.n_prev), label: s.subcode + ' ' + (s.name || s.subcode), n: s.n, pv: s.n_prev, passes: passes,
-          tip: s.subcode + ' ' + (s.name || '') + ': ' + s.n + ' posts (' + subSharePct + '% of this subtopic in this period).',
-          go: function () { EX.q = s.name || s.subcode; EX.topicId = ''; EX.entityUid = ''; EX.entityName = ''; EX.viral = null; EX.st = null; render(); } };
-      });
-      var subtopicRows = allSubRows.filter(function (r) { return r.passes; });
-      var subtopicHidden = allSubRows.length - subtopicRows.length;
       var entRows = d.entities.filter(function (r) { return words.indexOf(String(r.name).toLowerCase()) < 0; }).map(function (r) {
         return { tag: exRelTag(r.n, r.n_prev), label: r.name + ' · ' + String(r.type).toLowerCase(), n: r.n, pv: r.n_prev,
           tip: 'Mentioned in ' + Math.round(r.n / d.n_cur * 100) + '% of these posts, and in ' + fmtInt(r.corpus) + ' posts overall. Click to narrow the search to posts naming it.',
@@ -6218,19 +6191,21 @@
       });
       var tagRows = d.hashtags.filter(function (r) { return words.indexOf(r.tag.slice(1)) < 0; }).map(function (r) {
         return { tag: exRelTag(r.n, r.n_prev), label: r.tag, n: r.n, pv: r.n_prev, tip: 'Used in ' + Math.round(r.n / d.n_cur * 100) + '% of these posts. Click to search this hashtag instead.',
-          go: function () { EX.q = r.tag.slice(1); EX.topicId = ''; EX.entityUid = ''; EX.entityName = ''; EX.viral = null; EX.st = null; render(); } };
+          go: function () { EX.q = r.tag.slice(1); EX.entityUid = ''; EX.entityName = ''; EX.viral = null; EX.st = null; render(); } };
       });
       var grid = h('div', { class: 'ex-rel-grid' });
-      var topicNote = 'Broad topics: most posts of a niche subject sit in one or two of them.' +
-        (topicHidden > 0 ? ' ' + topicHidden + ' topic' + (topicHidden > 1 ? 's' : '') + ' hidden as passing mentions (< 5% of these posts).' : '');
-      grid.appendChild(relGroup('Topics', topicNote, topicRows, 'No topic assigned to these posts.'));
       var themeNote = fmtInt(d.unassigned_cur) + ' of these posts have no theme. Automatic and provisional.' +
         (themeHidden > 0 ? ' ' + themeHidden + ' theme' + (themeHidden > 1 ? 's' : '') + ' hidden as passing mentions (< 3% of these posts).' : '');
       grid.appendChild(relGroup('Security themes', themeNote, themeRows, 'No theme assigned to these posts.'));
-      if (allSubRows.length > 0) {
-        var subNote = 'Granular event topics (A01–A10).' +
-          (subtopicHidden > 0 ? ' ' + subtopicHidden + ' subtopic' + (subtopicHidden > 1 ? 's' : '') + ' hidden as passing mentions (< 15% of subtopic).' : '');
-        grid.appendChild(relGroup('Subtopics (Event topics)', subNote, subtopicRows, 'No subtopic with sufficient activity.'));
+      var psRows = (d.prod_subtopics || []).map(function (x) {
+        var passes = !thRule.applies || (x.n >= thMinM && x.n / (d.n_cur || 1) >= thMinS);
+        return { tag: exRelTag(x.n, x.n_prev), label: exSubName(x.subtopic), n: x.n, pv: x.n_prev, passes: passes,
+          tip: 'Production subtopic: ' + Math.round(x.n / (d.n_cur || 1) * 100) + '% of these posts. Click to filter by this subtopic.',
+          go: function () { EX.subtopic = x.subtopic; EX.theme = x.subtopic.slice(0, 3); EX.viral = null; EX.st = null; render(); } };
+      });
+      var psShown = psRows.filter(function (r) { return r.passes; });
+      if (psRows.length > 0) {
+        grid.appendChild(relGroup('Subtopics', 'From the production labels (D0x.Txx); only posts production has labelled carry one.' + (psRows.length > psShown.length ? ' ' + (psRows.length - psShown.length) + ' hidden as passing mentions (< 3% of these posts).' : ''), psShown, 'No subtopic with sufficient activity.'));
       }
       grid.appendChild(relGroup('People, organisations and places', 'From the production entity extract; some platforms stop earlier.', entRows, 'No entity is named in at least 5 of these posts.'));
       grid.appendChild(relGroup('Hashtags', '', tagRows, 'No hashtag appears in at least 5 of these posts.'));
@@ -6280,7 +6255,7 @@
   function exTopicsView(host) {
     if (EX.q || EX.theme) { return exSearchTrendView(host); }
     if (EX.entityUid) { return exEntityTopicsView(host); }
-    var isTheme = (!EX_SHOW_MACRO || EX.topicGrain !== 'macro') && T('dtheme_metrics_daily') && T('dtheme_metrics_daily').length > 0;
+    var isTheme = true;
     function exTrendingScore(r) {
       // Growth against the previous period (shown only with enough posts in both) plus, for macro topics, the pipeline's Emergence score.
       // The stage is NOT part of the score: in a shuffle test with no real trend it still read rising or declining about 70% of the time.
@@ -6292,20 +6267,9 @@
       var sa = exTrendingScore(a), sb = exTrendingScore(b);
       return sb - sa || (b.posts - a.posts);
     }).slice(0, EX.top);
-    exExplain(host, 'Trending topics', isTheme
-      ? 'Security themes (D01–D09) ranked by growth against the previous period (the selected days against the same number of days just before; shown only with enough posts in both), not by post volume; more posts break ties. Shows posts, growth, multi-platform presence, and a stage (starting / rising / peak / steady / declining). For themes the stage compares the theme\u2019s share of all posts, so growth in collection overall does not make every theme look like it is rising. Rising or declining is called only when the change is statistically clear: the last days (up to 14) are compared with the same number of days before them, allowing for how bursty the daily counts are, and corrected across the topics in view (q < 0.05); otherwise the stage is peak or steady. This stops noise being shown as a trend (with the days shuffled the old 3-day rule still read rising or declining about 70% of the time; this one about 3-7%), but it only catches large changes: a tripling about 35-79% of the time, a doubling about 11-36%, and not at all with under 100 posts in the days compared. The stage is not used for the ranking. Use the dropdown above to switch to macro clusters (t000–t007) if needed. Click a row to open its posts.'
-      : 'Ranked by growth against the previous period together with the Emergence score, ' +
-        'the pipeline’s single "popping up" number (blend of volume surprise, acceleration, semantic novelty and days-to-threshold; relative to this run’s panel, so read it as a ranking, not a probability); more posts break ties. The stage is not used for the ranking. ' +
-        'Alert days = days the volume jump was statistically significant (Benjamini–Hochberg q < 0.05); only cells with enough support are counted. ' +
-        'Growth compares the selected days with the same number of days just before them (shown only with at least 10 earlier and 20 current posts). ' +
-        'Momentum is the recent direction of volume, not a forecast. Stage: ' +
-        'rising or declining is called only when the change is statistically clear (the last days, up to 14, against the same number before, as posts per unit of collector effort, allowing for bursty counts and corrected across the topics in view, q < 0.05); otherwise peak or steady. ' +
-        'This keeps false calls to about 3-7% (the old 3-day rule made them about 70% of the time) but only catches large changes (a tripling about 35-79% of the time, a doubling 11-36%); "too little data" under 20 posts in the last 6 days. ' +
-        'The Burst stage on Trend Lifecycle describes a single burst on one platform and uses a different rule, so the two can differ. ' +
-        '"Unclassified" (posts not assigned to a topic) is left out unless you tick the box. "Seen on" keeps only topics present on at least that many platforms. Click a row to open its posts.' );
-    exBigTopicNote(host, rows);
+    exExplain(host, 'Trending topics', 'Security themes (D01–D09) ranked by growth against the previous period (the selected days against the same number of days just before; shown only with enough posts in both), not by post volume; more posts break ties. Shows posts, growth, multi-platform presence, and a stage (starting / rising / peak / steady / declining). For themes the stage compares the theme\u2019s share of all posts, so growth in collection overall does not make every theme look like it is rising. Rising or declining is called only when the change is statistically clear: the last days (up to 14) are compared with the same number of days before them, allowing for how bursty the daily counts are, and corrected across the topics in view (q < 0.05); otherwise the stage is peak or steady. This stops noise being shown as a trend (with the days shuffled the old 3-day rule still read rising or declining about 70% of the time; this one about 3-7%), but it only catches large changes: a tripling about 35-79% of the time, a doubling about 11-36%, and not at all with under 100 posts in the days compared. The stage is not used for the ranking. Click a row to open its posts.' );
     var cols = [
-      { k: 'topic', label: isTheme ? (EX.topicGrain === 'sub' ? 'Subtopic' : 'Theme') : 'Topic' },
+      { k: 'topic', label: EX.topicGrain === 'sub' ? 'Subtopic' : 'Theme' },
       { k: 'posts', label: 'Posts', num: true, fmt: function (v) { return fmtInt(v); } },
       { k: 'growth', label: 'Growth', num: true,
         fmt: function (v) { return v == null ? '\u2014' : (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; } },
@@ -6318,24 +6282,11 @@
       { k: 'stage', label: 'Stage' }
     ];
     tableView(host, cols, rows, {
-      label: (isTheme ? 'Trending security themes (' : 'Trending topics (') + rows.length + ')',
+      label: (EX.topicGrain === 'sub' ? 'Trending subtopics (' : 'Trending security themes (') + rows.length + ')',
       rowDrill: function (r) { return { view: 'topic', params: exDrillParams({ topic_id: r.topic_id }, true), title: r.topic, subtitle: S.from + ' \u2192 ' + S.to }; }
     });
     exWhyCards(host, rows, isTheme);
     exMethodology(host, isTheme);
-  }
-
-  /* A topic that holds a large share of ALL collected posts cannot be one subject; its trend numbers then describe a mixture. */
-  function exBigTopicNote(host, rows) {
-    if ((!EX_SHOW_MACRO || EX.topicGrain !== 'macro') && T('dtheme_metrics_daily') && T('dtheme_metrics_daily').length > 0) { return; }
-    var dims = T('topic_dim'), total = 0;
-    dims.forEach(function (d) { total += (d.n_posts || 0); });
-    if (!total) { return; }
-    var big = rows.map(function (r) { var d = TOPIC[r.topic_id]; return d ? { name: r.topic, share: (d.n_posts || 0) / total } : null; })
-      .filter(function (x) { return x && x.share >= 0.3; });
-    if (!big.length) { return; }
-    host.appendChild(h('p', { class: 'cs ex-warn', text: big.map(function (b) { return '\u201c' + b.name + '\u201d holds ' + Math.round(100 * b.share) + '% of all collected posts'; }).join('; ') +
-      ', more than one subject can. It mixes unrelated content (in a hand review most sampled posts were not about its name), so its numbers describe a mixture, not a single trend. Topic clustering is being reworked.' }));
   }
 
   /* plain-language reasons, each one a number the table already shows */
@@ -6399,7 +6350,7 @@
     T('metric_meta').forEach(function (m) { meta[m.metric_key] = m; });
     var R = EX_RULES;
     var rows;
-    if (isTheme) {
+    {
       rows = [
         ['Ranking', 'Growth', 'Security themes are ranked by growth against the previous period (shown only with enough posts in both); more posts break ties. It is not total post volume. The stage is not used for the ranking.'],
         ['Growth', 'posts in the selected days \u00f7 posts in the same number of days just before, minus 1', 'Shown only with at least ' + R.growthMinPrev + ' earlier and ' + R.growthMinCur + ' current posts; otherwise \u201c\u2014\u201d.'],
@@ -6410,15 +6361,6 @@
         ['Platforms', 'Platform count', 'Number of distinct platforms on which the security theme was observed.'],
         ['Left out', 'Unassigned', 'Posts not assigned to a security theme are excluded unless \u201cInclude Unclassified\u201d is ticked.']
       ];
-    } else {
-      rows = [
-        ['Ranking', 'Growth and Emergence', 'Topics are ranked by 2 \u00d7 growth plus 3 \u00d7 the Emergence score (' + (meta.emergence_score ? meta.emergence_score.formula : 'Emergence score') + '); more posts break ties. The Emergence score is relative to this run\u2019s panel: a ranking, not a probability. The stage is not used for the ranking.'],
-        ['Alert day', (meta.surprise ? meta.surprise.formula : 'Volume surprise'), 'A day counts when its jump is significant after Benjamini\u2013Hochberg correction (q < ' + R.alpha + ') and the cell has enough support.'],
-        ['Growth', 'posts in the selected days \u00f7 posts in the same number of days just before, minus 1', 'Shown only with at least ' + R.growthMinPrev + ' earlier and ' + R.growthMinCur + ' current posts; otherwise \u201c\u2014\u201d.'],
-        ['Momentum', (meta.momentum ? meta.momentum.formula : 'EMA7 \u2212 EMA21 of growth'), 'Describes the recent direction of volume; it is not a forecast.'],
-        ['Stage', 'last k days vs the k days before (k = half the window, at most 14), tested, as posts per unit of collector effort', 'rising / declining only when the change is statistically clear: an overdispersion-aware rate test on the posts (posts per unit of collector effort), corrected across the topics in view (Benjamini\u2013Hochberg, q < ' + R.alpha + '), and at least +' + Math.round((R.rise - 1) * 100) + '% / \u2212' + Math.round((1 - R.fall) * 100) + '%; starting = rising and the earlier period was under ' + Math.round(R.startPrev * 100) + '% as large (windows up to ' + R.startMaxDays + ' days). Anything else: peak = the last 3 days are within ' + Math.round((1 - R.peakBand) * 100) + '% of the best 3-day level, steady = below it. Needs ' + R.stageDays + '+ days, ' + R.stageMinPosts + '+ posts in the last ' + R.stageDays + ' and ' + R.testMinPosts + '+ posts in the days compared to call a change. It catches large changes only.'],
-        ['Left out', 'Unclassified', 'Posts not assigned to a topic are excluded unless \u201cInclude Unclassified\u201d is ticked.']
-      ];
     }
     var tb = h('table', { class: 'ex-method-t' });
     tb.appendChild(h('thead', {}, [h('tr', {}, ['Item', 'Definition', 'Rule'].map(function (x) { return h('th', { text: x }); }))]));
@@ -6428,59 +6370,6 @@
     det.appendChild(tb);
     det.appendChild(h('p', { class: 'cs', text: 'Limits: the stage was calibrated on 19 theme and topic series with the days shuffled (no real trend): false rising / declining calls about 3-7% (the old 3-day rule: about 70%). Real days are more persistent than shuffled ones, so the true false-call rate is unmeasured. Power is modest (a tripling caught 35-79% of the time, a doubling 11-36%), so most topics read steady or peak even when they moved. The effect-size gates (25%, 20%, 10%) are chosen, not tuned. Growth is also noisy with few posts, which is why it needs enough posts in both periods. Counts are posts and comments in the collected corpus, not all activity on a platform.' }));
     host.appendChild(det);
-  }
-
-  function exLifeView(host) {
-    var days = exDays(), toDay = days[days.length - 1] || S.to;
-    var all = T('burst_episodes').filter(function (e) {
-      return exPlatOk(e.platform) && day(e.end_day) >= S.from && day(e.start_day) <= S.to &&
-        exTextOk(topicLabel(exTid(e.topic_id))) && (EX.unclass || topicLabel(exTid(e.topic_id)) !== 'Unclassified');
-    });
-    var rows = all.map(function (e) {
-      return {
-        topic_id: exTid(e.topic_id), topic: topicLabel(exTid(e.topic_id)), platform: e.platform,
-        start: day(e.start_day), peak: day(e.peak_day), end: day(e.end_day), n_days: e.n_days,
-        peak_V: e.peak_V, total_V: e.total_V, onset: e.onset_slope, half_life: e.half_life_days,
-        decay: e.decay_ok === true ? 'good fit' : (e.decay_ok === false ? 'weak fit' : '—'),
-        stage: exStage([e], toDay)
-      };
-    }).sort(function (a, b) { return b.peak < a.peak ? -1 : (b.peak > a.peak ? 1 : 0); }).slice(0, EX.top * 4);
-    var cnt = {}; rows.forEach(function (r) { cnt[r.stage] = (cnt[r.stage] || 0) + 1; });
-    exExplain(host, 'Trend lifecycle', 'Each row is one burst of activity (Kleinberg or CUSUM detector) for a topic on a platform. Burst stage is judged at the end ' +
-      'of the selected range: starting, rising, peak, declining, or steady (no active burst). It describes this one burst on this one platform; ' +
-      'the Stage on Trending Topics is a different rule (last 3 days against the 3 before, for the whole topic), so the two can differ. Onset slope = how fast it built up (log-linear); ' +
-      'half-life = how fast it faded, shown with whether the decay curve fit well. ' +
-      Object.keys(cnt).map(function (k) { return cnt[k] + ' ' + k; }).join(' · ') );
-    tableView(host, [
-      { k: 'topic', label: 'Topic' }, { k: 'platform', label: 'Platform' }, { k: 'stage', label: 'Burst stage' },
-      { k: 'start', label: 'Started' }, { k: 'peak', label: 'Peak day' }, { k: 'end', label: 'Ended' },
-      { k: 'n_days', label: 'Days', num: true },
-      { k: 'peak_V', label: 'Peak/day', num: true },
-      { k: 'onset', label: 'Onset slope', num: true, fmt: function (v) { return v == null ? '\u2014' : Number(v).toFixed(2); } },
-      { k: 'half_life', label: 'Half-life (d)', num: true, fmt: function (v) { return v == null ? '\u2014' : Number(v).toFixed(1); } },
-      { k: 'decay', label: 'Decay fit' }
-    ], rows, {
-      label: 'Burst episodes in the selected range (' + rows.length + ')',
-      rowDrill: function (r) {
-        return { view: 'topic', params: { topic_id: r.topic_id, platform: r.platform, day: r.peak },
-                 title: r.topic + ' · ' + r.platform, subtitle: 'peak day ' + r.peak };
-      }
-    });
-    var pers = T('persistence').filter(function (r) {
-      return r.fit_ok && exPlatOk(r.platform) && exTextOk(topicLabel(exTid(r.topic_id)));
-    }).map(function (r) {
-      return { topic_id: exTid(r.topic_id), topic: topicLabel(exTid(r.topic_id)), platform: r.platform,
-        half_life: r.half_life_days, mean_rev: r.mean_reverting === true ? 'yes' : (r.mean_reverting === false ? 'no' : '—'),
-        n: r.n_obs, total: r.total_V };
-    }).sort(function (a, b) { return (b.total || 0) - (a.total || 0); }).slice(0, EX.top * 2);
-    exExplain(host, 'Typical duration', 'How long attention tends to last, over the whole collection window (persistence: AR(1) half-life of the daily series). ' +
-      'This describes the past pattern of each topic on a platform; it does not predict the next days.' );
-    tableView(host, [
-      { k: 'topic', label: 'Topic' }, { k: 'platform', label: 'Platform' },
-      { k: 'half_life', label: 'Typical half-life (d)', num: true, fmt: function (v) { return v == null ? '\u2014' : Number(v).toFixed(1); } },
-      { k: 'mean_rev', label: 'Returns to normal' },
-      { k: 'n', label: 'Days observed', num: true }, { k: 'total', label: 'Total posts', num: true, fmt: fmtInt }
-    ], pers, { open: false, label: 'Persistence by topic and platform (' + pers.length + ')' });
   }
 
   function exSpreadRows(sub) {
@@ -6694,12 +6583,12 @@
 
   /* ---- Sentiment Analysis card: stored tone metrics only (counts are summed before shares are taken) ---- */
   function exSentRows(groupBy) {
-    var g = exCells(), by = {};
+    var g = exCells(groupBy === 'sub' ? 'dsub_metrics_daily' : groupBy === 'topic' ? 'dtheme_metrics_daily' : 'metrics_daily'), by = {};      // topics = production themes, 'sub' = production subtopics
     g.cells.forEach(function (c) {
       if (!c.inCur) { return; }
       var r = c.r;
       if (!(r.tone_n > 0)) { return; }
-      var key = groupBy === 'platform' ? r.platform : exTid(r.topic_id);
+      var key = groupBy === 'platform' ? r.platform : r.topic_id;
       var o = by[key] || (by[key] = { key: key, n: 0, pos: 0, neg: 0, ebw: 0, ebn: 0, drops: 0 });
       o.n += r.tone_n; o.pos += (r.tone_pos_n || 0); o.neg += (r.tone_neg_n || 0);
       if (isNum(r.tone_eb)) { o.ebw += r.tone_eb * r.tone_n; o.ebn += r.tone_n; }
@@ -6708,13 +6597,13 @@
     return Object.keys(by).map(function (k) {
       var o = by[k], ok = o.n >= 20;
       return {
-        key: k, name: groupBy === 'platform' ? k : topicLabel(k), n: o.n,
+        key: k, name: groupBy === 'platform' ? k : groupBy === 'sub' ? exSubName(k) : exThemeName(k), n: o.n,
         pos: ok ? o.pos / o.n : null, neg: ok ? o.neg / o.n : null,
         neu: ok ? (o.n - o.pos - o.neg) / o.n : null,
         nss: (ok && groupBy === 'platform') ? 100 * (o.pos - o.neg) / o.n : null,
         tone: o.ebn >= 20 ? o.ebw / o.ebn : null, drops: o.drops
       };
-    }).filter(function (r) { return exTextOk(r.name) && (groupBy === 'platform' || EX.unclass || r.name !== 'Unclassified'); });
+    }).filter(function (r) { return exTextOk(r.name); });
   }
 
   function exSentView(host) {
@@ -6753,39 +6642,44 @@
       label: 'Tone by platform (' + plat.length + ')',
       rowDrill: function (r) { return { view: 'platform', params: exDrillParams({ platform: r.key }), title: r.name + ' \u2014 posts', subtitle: S.from + ' \u2192 ' + S.to }; }
     });
-    var top = exSentRows('topic').sort(function (a, b) { return b.n - a.n; }).slice(0, EX.top);
-    exExplain(host, 'Tone by topic', 'By topic, all selected platforms together. Shares come from summed counts; the topic NSS is not shown ' +
-      'because it would mix platforms with different levels. Tone-drop days = days the tone fell significantly below its own previous 14 days ' +
-      '(Benjamini–Hochberg q < 0.05; a monitor, not an alert).' );
-    tableView(host, [
-      { k: 'name', label: 'Topic' },
-      { k: 'n', label: 'Posts scored', num: true, fmt: fmtInt },
-      { k: 'pos', label: 'Positive', num: true, fmt: fmtPct },
-      { k: 'neu', label: 'Neutral', num: true, fmt: fmtPct },
-      { k: 'neg', label: 'Negative', num: true, fmt: fmtPct },
-      { k: 'tone', label: 'Mean tone', num: true, fmt: function (v) { return v == null ? '—' : (v >= 0 ? '+' : '') + Number(v).toFixed(2); } },
-      { k: 'drops', label: 'Tone-drop days', num: true }
-    ], top, {
-      label: 'Tone by topic (' + top.length + ')',
-      rowDrill: function (r) { return { view: 'topic', params: exDrillParams({ topic_id: r.key }, true), title: r.name, subtitle: S.from + ' \u2192 ' + S.to }; }
+    [['topic', 'Theme', 'Tone by theme', 'By security theme (production labels D01\u2013D09), all selected platforms together.'],
+     ['sub', 'Subtopic', 'Tone by subtopic', 'By production subtopic (D0x.Txx); only posts production has labelled carry one.']].forEach(function (gk) {
+      var top = exSentRows(gk[0]).sort(function (a, b) { return b.n - a.n; }).slice(0, EX.top);
+      exExplain(host, gk[2], gk[3] + ' Shares come from summed counts; the NSS is not shown ' +
+        'because it would mix platforms with different levels. Tone-drop days = days the tone fell significantly below its own previous 14 days ' +
+        '(Benjamini\u2013Hochberg q < 0.05; a monitor, not an alert).' );
+      tableView(host, [
+        { k: 'name', label: gk[1] },
+        { k: 'n', label: 'Posts scored', num: true, fmt: fmtInt },
+        { k: 'pos', label: 'Positive', num: true, fmt: fmtPct },
+        { k: 'neu', label: 'Neutral', num: true, fmt: fmtPct },
+        { k: 'neg', label: 'Negative', num: true, fmt: fmtPct },
+        { k: 'tone', label: 'Mean tone', num: true, fmt: function (v) { return v == null ? '\u2014' : (v >= 0 ? '+' : '') + Number(v).toFixed(2); } },
+        { k: 'drops', label: 'Tone-drop days', num: true }
+      ], top, {
+        label: gk[2] + ' (' + top.length + ')',
+        rowDrill: function (r) { return { view: 'topic', params: exDrillParams({ topic_id: r.key }, true), title: r.name, subtitle: S.from + ' \u2192 ' + S.to }; }
+      });
     });
     var cur = exSet(exDays());
-    var drops = T('metrics_daily').filter(function (r) {
-      return r.tone_drift_flag && cur[day(r.day)] && exPlatOk(r.platform) && exTextOk(topicLabel(exTid(r.topic_id)));
-    }).map(function (r) {
-      return { topic_id: exTid(r.topic_id), topic: topicLabel(exTid(r.topic_id)), platform: r.platform, day: day(r.day),
-        z: r.tone_drift_z, tone: r.tone_mean, n: r.tone_n };
-    }).sort(function (a, b) { return a.z - b.z; }).slice(0, EX.top);
-    exExplain(host, 'Tone drops', 'Significant tone drops in the selected range (tone clearly below the topic’s own recent level). ' +
-      'z = how many standard deviations below the previous 14 days. Click a row to open that day’s posts.' );
+    var drops = [];
+    [['dtheme_metrics_daily', exThemeName], ['dsub_metrics_daily', exSubName]].forEach(function (src) {
+      (T(src[0]) || []).forEach(function (r) {
+        if (!(r.tone_drift_flag && cur[day(r.day)] && exPlatOk(r.platform) && exTextOk(src[1](r.topic_id)))) { return; }
+        drops.push({ topic_id: r.topic_id, topic: src[1](r.topic_id), platform: r.platform, day: day(r.day), z: r.tone_drift_z, tone: r.tone_mean, n: r.tone_n });
+      });
+    });
+    drops = drops.sort(function (a, b) { return a.z - b.z; }).slice(0, EX.top);
+    exExplain(host, 'Tone drops', 'Significant tone drops in the selected range (tone clearly below the theme\u2019s or subtopic\u2019s own recent level). ' +
+      'z = how many standard deviations below the previous 14 days. Click a row to open that day\u2019s posts.' );
     tableView(host, [
-      { k: 'day', label: 'Day' }, { k: 'topic', label: 'Topic' }, { k: 'platform', label: 'Platform' },
-      { k: 'z', label: 'Drop (z)', num: true, fmt: function (v) { return v == null ? '—' : Number(v).toFixed(1); } },
-      { k: 'tone', label: 'Mean tone', num: true, fmt: function (v) { return v == null ? '—' : Number(v).toFixed(2); } },
+      { k: 'day', label: 'Day' }, { k: 'topic', label: 'Theme / subtopic' }, { k: 'platform', label: 'Platform' },
+      { k: 'z', label: 'Drop (z)', num: true, fmt: function (v) { return v == null ? '\u2014' : Number(v).toFixed(1); } },
+      { k: 'tone', label: 'Mean tone', num: true, fmt: function (v) { return v == null ? '\u2014' : Number(v).toFixed(2); } },
       { k: 'n', label: 'Posts scored', num: true, fmt: fmtInt }
     ], drops, {
       label: 'Significant tone drops (' + drops.length + ')',
-      rowDrill: function (r) { return { view: 'topic', params: { topic_id: r.topic_id, platform: r.platform, day: r.day }, title: r.topic + ' · ' + r.platform, subtitle: r.day }; }
+      rowDrill: function (r) { return { view: 'topic', params: { topic_id: r.topic_id, platform: r.platform, day: r.day }, title: r.topic + ' \u00b7 ' + r.platform, subtitle: r.day }; }
     });
   }
 
@@ -6854,40 +6748,37 @@
   }
 
   function exBreakoutRows() {
-    var g = exCells(), by = {};
+    var sub = EX.topicGrain === 'sub';
+    var g = exCells(sub ? 'dsub_metrics_daily' : 'dtheme_metrics_daily'), by = {};
     g.cells.forEach(function (c) {
       if (!c.inCur) { return; }
-      var r = c.r, key = exTid(r.topic_id) + '|' + r.platform;
-      var o = by[key] || (by[key] = { topic_id: exTid(r.topic_id), platform: r.platform, V: 0, vn: 0, vs: 0, rn: 0, rs: 0,
-        views: 0, hasViews: false, eng: 0, engN: 0 });
+      var r = c.r, key = r.topic_id + '|' + r.platform;
+      if (EX.subtopic ? r.topic_id !== EX.subtopic : (EX.theme && r.topic_id.slice(0, 3) !== EX.theme)) { return; }      // the theme / subtopic filter narrows the groups
+      var o = by[key] || (by[key] = { topic_id: r.topic_id, platform: r.platform, V: 0, vn: 0, vs: 0, views: 0, hasViews: false, eng: 0, engN: 0 });
       o.V += (r.V || 0);
       if (isNum(r.virality_pct) && (r.virality_n || 0) > 0) { o.vs += r.virality_pct * r.virality_n; o.vn += r.virality_n; }
-      if (isNum(r.reach_audience_norm) && (r.V || 0) > 0) { o.rs += r.reach_audience_norm * r.V; o.rn += r.V; }
       if (isNum(r.observed_views)) { o.views += r.observed_views; o.hasViews = true; }
       if (isNum(r.engagement_proxy)) { o.eng += r.engagement_proxy; o.engN++; }
     });
     return Object.keys(by).map(function (k) {
       var o = by[k];
-      return { topic_id: o.topic_id, topic: topicLabel(o.topic_id), platform: o.platform, posts: o.V,
+      return { topic_id: o.topic_id, topic: sub ? exSubName(o.topic_id) : exThemeName(o.topic_id), platform: o.platform, posts: o.V,
         pct: o.vn >= 20 ? o.vs / o.vn : null, n_rated: o.vn,
-        reach: o.rn >= 20 ? o.rs / o.rn : null,
         views: o.hasViews ? o.views : null, eng: o.engN ? o.eng / o.engN : null };
-    }).filter(function (r) { return r.pct != null && (EX.unclass || r.topic !== 'Unclassified') && (!EX.topicId || r.topic_id === exTid(EX.topicId)); });   // the search box here searches POST TEXT (below), not topic names
+    }).filter(function (r) { return r.pct != null; });   // the search box here searches POST TEXT (below), not theme names
   }
 
   function exViralView(host) {
     var br = exBreakoutRows().sort(function (a, b) { return b.pct - a.pct || b.posts - a.posts; }).slice(0, EX.top);
     exExplain(host, 'Viral posts', 'Where posts are performing above their peers, from the stored metrics. Virality percentile = how a post\u2019s ' +
       'amplification ratio (engagement relative to exposure) ranks against posts of the same platform and age (0.5 = typical, higher = stronger), averaged over the group\u2019s ' +
-      'rated posts; shown only with at least 20 rated posts. Audience-normalised reach = views relative to the same author\u2019s other posts (1.0 = their usual). ' +
-      'Observed views are the counter values we saw, not audience size. Engagement activity is a different unit and is not added to views. ' +
-      'These are group averages (topic \u00d7 platform); the individual posts are listed below. Click a row to open its posts.' );
+      'rated posts; shown only with at least 20 rated posts. Observed views are the counter values we saw, not audience size. Engagement activity is a different unit and is not added to views. ' +
+      'These are group averages (theme or subtopic \u00d7 platform); the individual posts are listed below. Click a row to open its posts.' );
     tableView(host, [
-      { k: 'topic', label: 'Topic' }, { k: 'platform', label: 'Platform' },
+      { k: 'topic', label: EX.topicGrain === 'sub' ? 'Subtopic' : 'Theme' }, { k: 'platform', label: 'Platform' },
       { k: 'posts', label: 'Posts', num: true, fmt: fmtInt },
       { k: 'pct', label: 'Virality pct', num: true, fmt: function (v) { return v == null ? '\u2014' : Number(v).toFixed(2); } },
       { k: 'n_rated', label: 'Rated posts', num: true, fmt: fmtInt },
-      { k: 'reach', label: 'Reach vs author norm', num: true, fmt: function (v) { return v == null ? '\u2014' : Number(v).toFixed(1) + '\u00d7'; } },
       { k: 'views', label: 'Observed views', num: true, fmt: function (v) { return v == null ? '\u2014' : fmtCompact(v); } },
       { k: 'eng', label: 'Engagement (log)', num: true, fmt: function (v) { return v == null ? '\u2014' : Number(v).toFixed(1); } }
     ], br, {
@@ -6902,8 +6793,8 @@
     });
     host.appendChild(h('div', { class: 'ct', style: 'margin-top:1rem', text: 'Top individual posts' }));
     var plats = PLATFORMS.filter(exPlatOk).join(',');
-    var key = [S.from, S.to, plats, EX.q, EX.entityUid, EX.top, EX.vrank, EX.vper, EX.rt, EX.floor, EX.vorder, EX.topicId, EX.theme, EX.subtopic, EX.themeAll, EX.vthresh, EX.entType, EX.entSub].join('|');
-    exExplain(host, 'Top posts', (EX.topicName ? 'Showing only the posts in the topic \u201c' + EX.topicName + '\u201d. ' : '') + 'The search box takes a keyword, or pick a topic name from its suggestions to see only the posts in that topic. Two ways to rank. "Views": posts ranked by observed views; platforms that give no view count are listed separately, ' +
+    var key = [S.from, S.to, plats, EX.q, EX.entityUid, EX.top, EX.vrank, EX.vper, EX.rt, EX.floor, EX.vorder, EX.theme, EX.subtopic, EX.themeAll, EX.vthresh, EX.entType, EX.entSub].join('|');
+    exExplain(host, 'Top posts', 'The search box takes a keyword; use the Security theme and Subtopic lists to see only the posts of one theme or subtopic. Two ways to rank. "Views": posts ranked by observed views; platforms that give no view count are listed separately, ' +
       'ranked by likes + comments + shares, and never ranked as zero views. Views are not comparable across platforms, so the most viewed post is not ' +
       'necessarily the most unusual one. "Viral ranking" has two orders. BIGGEST (default) sorts by where a post\u2019s raw attention (views, else likes + comments + shares) sits among posts of the same ' +
       'platform and age, so a post with millions of views comes first whatever its share rate; the percentile is comparable across platforms. MOST AMPLIFIED sorts by the amplification percentile: each post is ranked against ' +
@@ -7023,7 +6914,7 @@
     if (EX.viral && EX.viralKey === key) { EX.terms = EX.viral.terms || []; paint(EX.viral); return; }
     body.appendChild(h('div', { class: 'empty', text: 'Loading…' }));
     var url = '/api/explore/viral?from=' + encodeURIComponent(S.from) + '&to=' + encodeURIComponent(S.to) +
-      '&platforms=' + encodeURIComponent(plats) + '&q=' + encodeURIComponent(EX.q) + (EX.topicId ? '&topic_id=' + encodeURIComponent(EX.topicId) : '') + exThemeQs() +
+      '&platforms=' + encodeURIComponent(plats) + '&q=' + encodeURIComponent(EX.q) + exThemeQs() +
       '&entity_uid=' + encodeURIComponent(EX.entityUid) + (EX.entType ? '&entity_type=' + encodeURIComponent(EX.entType) : '') + (EX.entSub ? '&entity_subtype=' + encodeURIComponent(EX.entSub) : '') + '&limit=' + Math.min(EX.top, EX_POST_CAP) +
       (EX.vthresh === 'viral' ? '&thresh=viral' : '') +
       (EX.vrank === 'virality' ? '&rank=virality&per_platform=' + EX.vper : '') + (EX.rt === 'hide' ? '&retweets=hide' : '') + (EX.vrank === 'virality' && EX.floor !== 'top10' ? '&floor=' + EX.floor : '') +
@@ -7789,29 +7680,13 @@
     menu.appendChild(ap);
     det.appendChild(menu); row2.appendChild(det);
 
-    var q = h('input', { type: 'text', class: 'ex-q', placeholder: EX.tile === 'viral' ? 'Search a keyword, or pick a topic\u2026' : 'Search topic or text\u2026' });
-    var topicByLabel = {};
+    var q = h('input', { type: 'text', class: 'ex-q', placeholder: EX.tile === 'viral' ? 'Search a keyword\u2026' : 'Search topic or text\u2026' });
     if (EX.tile === 'viral') {
       q.title = 'A keyword: flood = any form of the word (floods, flooding\u2026) \u00b7 flood relief = both words \u00b7 "flash flood" = exact phrase \u00b7 flood OR landslide = either \u00b7 flood -dam = without dam. Or pick a topic from the suggestions to see only the posts in that topic.';
-      var tl = h('datalist', { id: 'ex-topic-list' });
-      (EX_SHOW_MACRO ? T('topic_dim') : []).forEach(function (d) {      // macro topic names are hidden; the Security-theme dropdown is the topic filter
-        if (d.topic_id === 'unassigned' || !d.label) { return; }
-        topicByLabel[String(d.label).toLowerCase()] = d;
-        var o = document.createElement('option'); o.value = d.label; o.label = 'topic \u00b7 ' + fmtInt(d.n_posts || 0) + ' posts'; tl.appendChild(o);
-      });
-      q.setAttribute('list', 'ex-topic-list');
-      row2.appendChild(tl);
     }
-    q.value = (EX.tile === 'viral' && EX.topicId) ? EX.topicName : EX.q;
-    function applyQ() {
-      var v = q.value.trim();
-      var hit = EX.tile === 'viral' ? topicByLabel[v.toLowerCase()] : null;        // a topic name picked or typed in full = topic filter; anything else = keyword search
-      if (hit) { EX.topicId = hit.topic_id; EX.topicName = hit.label; EX.q = ''; }
-      else { EX.topicId = ''; EX.topicName = ''; EX.q = v; }
-      EX.viral = null; render();
-    }
+    q.value = EX.q;
+    function applyQ() { EX.q = q.value.trim(); EX.viral = null; render(); }
     q.addEventListener('keydown', function (e) { if (e.key === 'Enter') { applyQ(); } });
-    q.addEventListener('change', function () { if (EX.tile === 'viral' && topicByLabel[q.value.trim().toLowerCase()]) { applyQ(); } });
     if (EX.tile !== 'aud') { row2.appendChild(q); }
     if (EX.tile === 'viral' || EX.tile === 'topics' || EX.tile === 'aud') {
       var TYPES = [['', 'Any type'], ['PERSON', 'People'], ['ORG', 'Organisations'], ['LOCATION', 'Places (incl. countries)'], ['EVENT', 'Events']];
@@ -7871,7 +7746,7 @@
         row2.appendChild(h('label', { class: 'ex-plat-opt', title: 'Also include posts with a weaker match (about 59% right)' }, [tb, h('span', { text: ' Include lower-confidence' })]));
       }
     }
-    if (EX.tile === 'topics' || EX.tile === 'life' || EX.tile === 'viral' || EX.tile === 'sent') {
+    if (EX.tile === 'topics') {
       var ub = h('input', { type: 'checkbox', id: 'ex-unclass' });
       ub.checked = !!EX.unclass;
       ub.addEventListener('change', function () { EX.unclass = ub.checked; render(); });
@@ -7885,10 +7760,10 @@
         row2.appendChild(h('label', { class: 'ex-plat-opt', title: 'Posts production marked ' + x[2].trim().replace('Include ', '') + '. Hidden by default so only confident themes show.' }, [cbx, h('span', { text: x[2] })]));
       });
     }
-    if (EX.tile === 'topics' && !EX.entityUid) {
+    if ((EX.tile === 'topics' && !EX.entityUid) || EX.tile === 'viral') {
       var gsel = h('select', { class: 'ex-top', id: 'ex-topic-grain', 'aria-label': 'Topic classification',
                                title: 'Rank security themes (D01–D09) or their production subtopics (D0x.Txx)' });
-      [['theme', 'Security themes (D01–D09)'], ['sub', 'Subtopics (D0x.Txx)']].concat(EX_SHOW_MACRO ? [['macro', 'Macro clusters (t000–t007)']] : []).forEach(function (x) {
+      [['theme', 'Security themes (D01–D09)'], ['sub', 'Subtopics (D0x.Txx)']].forEach(function (x) {
         var o = h('option', { text: x[1], value: x[0] }); if ((EX.topicGrain || 'theme') === x[0]) { o.selected = true; } gsel.appendChild(o);
       });
       gsel.addEventListener('change', function () { EX.topicGrain = gsel.value; render(); });
@@ -7912,7 +7787,7 @@
     var go = h('button', { type: 'button', class: 'df-preset-btn', text: 'Search' });
     go.addEventListener('click', applyQ);
     var rs = h('button', { type: 'button', class: 'df-preset-btn', text: 'Reset' });
-    rs.addEventListener('click', function () { EX.platforms = {}; EX.minPlat = 0; EX.q = ''; EX.topicId = ''; EX.topicName = ''; EX.entityUid = ''; EX.entityName = ''; EX.entType = ''; EX.entSub = ''; EX.audDates = { from: '', to: '' }; EX.audMin = 5; EX.audGapPlat = 'all'; EX.theme = ''; EX.subtopic = ''; EX.themeAll = false; EX.topicGrain = 'theme'; EX.viral = null; EX.st = null; render(); });
+    rs.addEventListener('click', function () { EX.platforms = {}; EX.minPlat = 0; EX.q = ''; EX.entityUid = ''; EX.entityName = ''; EX.entType = ''; EX.entSub = ''; EX.audDates = { from: '', to: '' }; EX.audMin = 5; EX.audGapPlat = 'all'; EX.theme = ''; EX.subtopic = ''; EX.themeAll = false; EX.topicGrain = 'theme'; EX.viral = null; EX.st = null; render(); });
     row2.appendChild(go); row2.appendChild(rs);
     card.appendChild(row2);
     host.appendChild(card);
@@ -7927,8 +7802,7 @@
     else if (EX.tile === 'viral') { exViralView(card); }
     else if (EX.tile === 'spread') { exSpreadView(card); }
     else if (EX.tile === 'sent') { exSentView(card); }
-    else if (EX.tile === 'aud') { exAudView(card); }
-    else { exLifeView(card); }
+    else { exAudView(card); }
   };
 
   function initModeToggle() {

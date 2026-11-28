@@ -123,6 +123,20 @@ def _platform_clause(qs, where, params, col="p.platform"):
         params.extend(plats)
 
 
+_SUBCOL = {}
+
+
+def _theme_has_subtopic() -> bool:
+    """True when the theme file is the production one (it carries the `subtopic` column)."""
+    if "v" not in _SUBCOL:
+        try:
+            cols = duckdb.connect().execute(f"DESCRIBE SELECT * FROM read_parquet('{POST_THEME.as_posix()}')").fetchall()
+            _SUBCOL["v"] = any(c[0] == "subtopic" for c in cols)
+        except Exception:
+            _SUBCOL["v"] = False
+    return _SUBCOL["v"]
+
+
 def _theme_clause(qs, where, params):
     """Theme filter (D01..D09). Default = the clear matches: stage-27 high tier (74% right on a fresh sample) plus stage-28 neighbour
     votes of share >= 0.9 (about 75%). `theme_all=1` also takes the stage-27 medium tier (one cue term, 59%). Returns the chosen theme or ''."""
@@ -912,13 +926,6 @@ def explore_viral(qs: dict) -> dict:
         cond, cp = KQ.to_sql(kq, "p.text")
         where.append(cond); params.extend(cp)
         terms = kq.words()
-    tid = qs.get("topic_id", [""])[0].strip()
-    if tid:
-        if not re.fullmatch(r"[A-Za-z0-9_]+", tid):
-            raise ValueError("topic_id has an invalid form")
-        ids = ["t004", "t005"] if tid in ("t004", "t005") else [tid]      # the dashboard shows these two as one topic
-        where.append("p.post_uid IN (SELECT post_uid FROM analytics.post_topic WHERE topic_id IN (" + ",".join("?" * len(ids)) + "))")
-        params += ids
     ent = qs.get("entity_uid", [""])[0].strip()
     etype, esub = qs.get("entity_type", [""])[0].strip(), qs.get("entity_subtype", [""])[0].strip()
     join = ""
@@ -1171,14 +1178,16 @@ def explore_search_trend(qs: dict) -> dict:
                 for k, v in cm.groupby("platform").size().sort_values(ascending=False).items()]
         anomaly = _search_anomaly(daily, d_from, d_to)
         speed = _platform_speed(m, tot_plat, d_from, d_to)
-        topics, themes, entities, tags, people, subtopics = [], [], [], [], None, []
+        topics, themes, entities, tags, people, subtopics, prod_subtopics = [], [], [], [], None, [], []
         mm = m[in_cur | in_prev][["post_uid"]].assign(per=lambda x: "cur")
         mm["per"] = np.where(in_cur[in_cur | in_prev].to_numpy(), "cur", "prev")
         if len(mm):
             cur.register("m_per", mm)
-            topics = [{"topic_id": r[0], "n": int(r[1]), "n_prev": int(r[2])} for r in cur.execute(
-                "SELECT pt.topic_id, count(*) FILTER (WHERE per = 'cur') AS c, count(*) FILTER (WHERE per = 'prev') AS pv "
-                "FROM analytics.post_topic pt JOIN m_per ON m_per.post_uid = pt.post_uid GROUP BY 1 HAVING c > 0 ORDER BY c DESC").fetchall()]
+            if POST_THEME.exists() and _theme_has_subtopic():      # production subtopics D0x.Txx among the matching posts
+                prod_subtopics = [{"subtopic": r[0], "n": int(r[1]), "n_prev": int(r[2])} for r in cur.execute(
+                    f"SELECT t.subtopic, count(*) FILTER (WHERE per = 'cur') AS c, count(*) FILTER (WHERE per = 'prev') AS pv "
+                    f"FROM read_parquet('{POST_THEME.as_posix()}') t JOIN m_per ON m_per.post_uid = t.post_uid "
+                    f"WHERE t.subtopic IS NOT NULL AND t.tier = 'high' GROUP BY 1 HAVING c > 0 ORDER BY c DESC").fetchall()]
             if POST_THEME.exists():
                 sql = (f"SELECT t.theme AS theme, t.tier AS tier, count(*) FILTER (WHERE per = 'cur') AS c, count(*) FILTER (WHERE per = 'prev') AS pv "
                        f"FROM read_parquet('{POST_THEME.as_posix()}') t JOIN m_per ON m_per.post_uid = t.post_uid WHERE t.theme NOT IN ('unassigned', 'not_relevant', 'needs_review') GROUP BY 1, 2")
@@ -1244,7 +1253,7 @@ def explore_search_trend(qs: dict) -> dict:
             "unassigned_cur": int(len(cm)) - int(sum(t["n"] for t in themes)),
             "entities": entities, "hashtags": tags, "anomaly": anomaly, "platform_speed": speed, "people": people, "entity_coverage": _entity_cover(),
             "daily": [{"day": r.d, "n": int(r.n), "distinct": int(r.distinct), "total": int(r.total)} for r in daily.itertuples()],
-            "platforms": plat, "topics": topics, "themes": themes, "subtopics": subtopics}
+            "platforms": plat, "topics": topics, "themes": themes, "subtopics": subtopics, "prod_subtopics": prod_subtopics}
 
 
 def explore_scenario_people(qs: dict) -> dict:
@@ -1307,12 +1316,16 @@ def explore_entity_topics(qs: dict) -> dict:
     _platform_clause(qs, where, params)
     cur_sql = f"{expr} >= ? AND {expr} <= ?"
     prev_sql = f"{expr} >= ? AND {expr} <= ?" if (p_from and p_to) else "FALSE"
-    sql = (f"SELECT pt.topic_id, "
+    if POST_THEME.exists():      # topics = production themes D01..D09 (macro t0xx topics are retired from Explore)
+        src = (f"read_parquet('{POST_THEME.as_posix()}') pt", "pt.theme", "AND pt.theme LIKE 'D0%' AND pt.tier IN ('high', 'medium')")
+    else:
+        src = ("analytics.post_topic pt", "pt.topic_id", "")
+    sql = (f"SELECT {src[1]}, "
            f"count(*) FILTER (WHERE {cur_sql}) AS n_cur, "
            f"count(*) FILTER (WHERE {prev_sql}) AS n_prev "
-           f"FROM analytics.post_topic pt JOIN analytics.post_facts p ON p.post_uid = pt.post_uid "
+           f"FROM {src[0]} JOIN analytics.post_facts p ON p.post_uid = pt.post_uid "
            f"JOIN (SELECT DISTINCT post_uid FROM geo.entity_mentions WHERE entity_uid = ?) em ON em.post_uid = p.post_uid "
-           f"WHERE {' AND '.join(where)} GROUP BY pt.topic_id")
+           f"WHERE {' AND '.join(where)} {src[2]} GROUP BY {src[1]}")
     sel = [d_from, d_to] + ([p_from, p_to] if (p_from and p_to) else []) + [ent] + params
     cur = _main_con.cursor()
     try:
